@@ -31,10 +31,10 @@ describe('game difficulty presets', () => {
     expect(difficultyTier('high').timerSeconds).toBe(5 * 60);
   });
 
-  it('only France 2025 asks for a first guess before the recommendations', () => {
-    expect(difficultyTier('france-2025').requireFirstGuess).toBe(true);
-    expect(difficultyTier('medium').requireFirstGuess).toBeFalsy();
-    expect(difficultyTier('high').requireFirstGuess).toBeFalsy();
+  it('only France 2025 imposes its rules: no assistance, a first guess before the recommendations', () => {
+    expect(difficultyTier('france-2025').imposed).toEqual({ assistance: false, requireFirstGuess: true });
+    expect(difficultyTier('medium').imposed).toBeUndefined();
+    expect(difficultyTier('high').imposed).toBeUndefined();
   });
 
   it('France 2025 opens on the July starter, then the January peak by region', () => {

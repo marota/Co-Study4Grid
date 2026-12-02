@@ -24,7 +24,8 @@ Launch the frontend with `?game=1` (e.g. `http://localhost:5173/?game=1`):
    name that collides with one already recorded **blocks ▶ Start** with an
    inline warning — the shared base keys retentions by session name, so a
    duplicate would merge two runs), the **beginner assistance** toggle, the
-   **🔒 Require a first guess** toggle (see *Require a first guess* below), and
+   **🔒 Require a first guess** toggle (see *Require a first guess* below) —
+   both **locked, "set by this mode"**, on France 2025 — and
    **▶ Start session**. Below it, a preview
    card lists the configured studies and shows a map of the network you'll work
    on — the same thing the "Network (N)" NAD shows fully zoomed out (voltage
@@ -176,9 +177,12 @@ under a persistent root, exact-duplicate dedup, the player name as author).
   **usage frequency** (`count / total` past retentions in the context),
   which the results screen shows as end-of-session feedback.
 - **Require a first guess** — the recommendations unlock once the player has
-  made a first guess. Optional, **off by default**, and **on for the France
-  2025 mode** (the config screen ticks it when that set is picked and unticks
-  it when the player moves to another; the player can still change it). It
+  made a first guess. Optional, **off by default**, and **imposed by the France
+  2025 mode**, together with **no beginner assistance**: that set carries
+  `DifficultyTier.imposed = { assistance: false, requireFirstGuess: true }`, and
+  the config screen shows both checkboxes locked ("set by this mode") with those
+  values. The player's own choices are kept and come back, editable, when they
+  leave the set; the other sets and the graded modes impose nothing. It
   travels as `GameSessionConfig.requireFirstGuess` → `gameBridge`
   (`setRequireFirstGuess`, like `maxActions`) → App, which reads it with each
   study (`loadGameStudy`) and passes `settings.requireFirstGuess ||

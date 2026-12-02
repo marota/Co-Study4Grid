@@ -19,7 +19,12 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
   prioritized actions* stays locked (🔒 + hint) until the operator has added
   an action of their own. A setting (Settings → Recommender, `require_first_guess`
   in the user config and the saved session) and, in Game Mode, a config-screen
-  toggle that the **France 2025** mode ticks.
+  toggle. The **France 2025** mode **imposes** it, with **no beginner
+  assistance**: both checkboxes are locked ("set by this mode") there, and the
+  player's own choices return when they leave the set.
+- **Settings dialog** no longer outgrows the window: it scrolls inside, its tabs
+  and **Close / Apply** stay in reach (on a short window — a Space's iframe —
+  they used to be pushed off screen with no way to scroll back).
 - **Action cards**: when several lines stay overloaded after the action, a
   count pill sits next to the max loading — on every card — and its hover
   lists them with their loading after the action (`utils/overloadsAfter.ts`).

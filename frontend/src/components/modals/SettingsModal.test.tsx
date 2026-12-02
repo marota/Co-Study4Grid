@@ -6,7 +6,7 @@
 // This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface to help solve contigencies for a grid state under study.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import SettingsModal from './SettingsModal';
 import { SettingsState } from '../../hooks/useSettings';
 import { interactionLogger } from '../../utils/interactionLogger';
@@ -128,6 +128,17 @@ describe('SettingsModal', () => {
         expect(box).not.toBeChecked();
         fireEvent.click(box);
         expect(mockSettings.setRequireFirstGuess).toHaveBeenCalledWith(true);
+    });
+
+    it('never outgrows the window: it scrolls inside, tabs and Close / Apply stay in reach', () => {
+        render(<SettingsModal {...defaultProps} settings={{ ...mockSettings, settingsTab: 'recommender' } as unknown as SettingsState} />);
+        const dialog = screen.getByTestId('settings-dialog');
+        expect(dialog).toHaveStyle({ maxHeight: '100%', overflowY: 'auto', boxSizing: 'border-box' });
+        expect(screen.getByTestId('settings-tabs')).toHaveStyle({ position: 'sticky', top: '0px' });
+        const footer = screen.getByTestId('settings-footer');
+        expect(footer).toHaveStyle({ position: 'sticky', bottom: '0px' });
+        expect(within(footer).getByText('Close')).toBeInTheDocument();
+        expect(within(footer).getByText('Apply')).toBeInTheDocument();
     });
 
     it('calls apply and close callbacks', () => {

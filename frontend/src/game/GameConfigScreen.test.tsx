@@ -224,28 +224,37 @@ describe('GameConfigScreen — study checklist (curated sets)', () => {
     expect(onStart.mock.calls[0][0].timerSeconds).toBe(20 * 60);
   });
 
-  it('the France 2025 mode ticks "Require a first guess", which the player may untick', async () => {
+  it('the France 2025 mode imposes no assistance and a first guess, locked', async () => {
     const onStart = vi.fn();
     render(<GameConfigScreen onStart={onStart} />);
-    const box = () => within(screen.getByTestId('game-require-first-guess')).getByRole('checkbox') as HTMLInputElement;
-    expect(box().checked).toBe(false);
+    const assistance = () => within(screen.getByTestId('game-assistance')).getByRole('checkbox') as HTMLInputElement;
+    const firstGuess = () => within(screen.getByTestId('game-require-first-guess')).getByRole('checkbox') as HTMLInputElement;
+    // The European set: the player's own choices (assistance on, first guess off), free.
+    expect([assistance().checked, assistance().disabled]).toEqual([true, false]);
+    expect([firstGuess().checked, firstGuess().disabled]).toEqual([false, false]);
+
     openModePicker();
     fireEvent.click(screen.getByTestId('game-mode-france2025'));
-    expect(box().checked).toBe(true);
+    expect([assistance().checked, assistance().disabled]).toEqual([false, true]);
+    expect([firstGuess().checked, firstGuess().disabled]).toEqual([true, true]);
     await enterPlayer();
     fireEvent.click(screen.getByTestId('game-start'));
-    expect(onStart.mock.calls[0][0].requireFirstGuess).toBe(true);
+    expect(onStart.mock.calls[0][0]).toMatchObject({ assistance: false, requireFirstGuess: true });
 
-    fireEvent.click(box());
-    expect(box().checked).toBe(false);
-    fireEvent.click(screen.getByTestId('game-start'));
-    expect(onStart.mock.calls[1][0].requireFirstGuess).toBe(false);
-
-    // Back on the European set: unticked again, whatever the player did.
-    fireEvent.click(box());
-    expect(box().checked).toBe(true);
+    // Back on the European set the player's own choices return, free again.
     fireEvent.click(screen.getByTestId('game-mode-demo'));
-    expect(box().checked).toBe(false);
+    expect([assistance().checked, assistance().disabled]).toEqual([true, false]);
+    expect([firstGuess().checked, firstGuess().disabled]).toEqual([false, false]);
+  });
+
+  it('keeps the player\'s own choices on the sets that impose nothing', async () => {
+    const onStart = vi.fn();
+    render(<GameConfigScreen onStart={onStart} />);
+    fireEvent.click(within(screen.getByTestId('game-assistance')).getByRole('checkbox'));
+    fireEvent.click(within(screen.getByTestId('game-require-first-guess')).getByRole('checkbox'));
+    await enterPlayer();
+    fireEvent.click(screen.getByTestId('game-start'));
+    expect(onStart.mock.calls[0][0]).toMatchObject({ assistance: false, requireFirstGuess: true });
   });
 
   it('back on PyPSA-EUR, the European set and its 5 minutes return', () => {

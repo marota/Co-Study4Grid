@@ -115,19 +115,28 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onApply }) => {
     <div style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 3000,
-      display: 'flex', justifyContent: 'center', alignItems: 'center'
+      display: 'flex', justifyContent: 'center', alignItems: 'center',
+      padding: '16px', boxSizing: 'border-box',
     }}>
+      {/* Never taller than the window: the dialog scrolls inside, its tabs and
+          its Close / Apply stay in reach (a short window — a Space's iframe —
+          used to push them off screen, out of any scroll). */}
       <div
         ref={containerRef}
         {...dialogProps}
+        data-testid="settings-dialog"
         style={{
-          background: colors.surface, padding: '25px', borderRadius: '8px',
-          width: '450px', boxShadow: '0 4px 15px rgba(0,0,0,0.2)',
+          background: colors.surface, padding: '17px 25px 15px', borderRadius: '8px',
+          width: '500px', maxWidth: '100%', maxHeight: '100%', boxSizing: 'border-box', overflowY: 'auto',
+          boxShadow: '0 4px 15px rgba(0,0,0,0.2)',
           display: 'flex', flexDirection: 'column', gap: '15px', color: colors.textPrimary
         }}
       >
         {/* Tabs */}
-        <div style={{ display: 'flex', borderBottom: `1px solid ${colors.borderSubtle}`, marginBottom: '15px' }}>
+        <div data-testid="settings-tabs" style={{
+          display: 'flex', borderBottom: `1px solid ${colors.borderSubtle}`,
+          position: 'sticky', top: 0, zIndex: 1, background: colors.surface, paddingTop: '8px',
+        }}>
           {tabButton('paths', 'Paths')}
           {tabButton('recommender', 'Recommender')}
           {tabButton('configurations', 'Configurations')}
@@ -474,7 +483,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onApply }) => {
         )}
 
         {/* Footer buttons */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px', gap: '10px' }}>
+        <div data-testid="settings-footer" style={{
+          display: 'flex', justifyContent: 'flex-end', gap: '10px',
+          position: 'sticky', bottom: 0, zIndex: 1, background: colors.surface, padding: '10px 0',
+        }}>
           <button
             onClick={handleCloseSettings}
             style={{ padding: '8px 20px', background: colors.danger, color: colors.textOnBrand, border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
