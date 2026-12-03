@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../api';
-import type { ActionDetail, DiagramData, FlowDelta, MetadataIndex, OverflowGraph, OverflowGraphLayer, ViewBox } from '../types';
+import type { ActionDetail, ActionOverviewFilters, DiagramData, FlowDelta, MetadataIndex, OverflowGraph, OverflowGraphLayer, ViewBox } from '../types';
 import { usePanZoom } from '../hooks/usePanZoom';
 import type { OverflowPinActions } from '../hooks/useOverflowIframe';
 import { colors, radius, space, text } from '../styles/tokens';
@@ -44,6 +44,10 @@ interface OverflowGeoViewProps {
     actions?: Record<string, ActionDetail> | null;
     selectedActionIds?: Set<string>;
     rejectedActionIds?: Set<string>;
+    /** The Remedial action overview's filters: `pins` already follow them;
+     *  the panel sets their *Show unsimulated* / *Combined only*. */
+    overviewFilters?: ActionOverviewFilters;
+    onOverviewFiltersChange?: (next: ActionOverviewFilters) => void;
 }
 
 // The overlay would vanish under the canvas gesture proxy (it draws the
@@ -73,6 +77,7 @@ const zoomButton: CSSProperties = {
 export default function OverflowGeoView({
     pdfUrl, n1Diagram, n1MetaIndex, active, monitoringFactor, displayName, onVlOpen,
     pins, pinsEnabled, onPinsToggle, pinActions, actions, selectedActionIds, rejectedActionIds,
+    overviewFilters, onOverviewFiltersChange,
 }: OverflowGeoViewProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const file = overflowFileOf(pdfUrl);
@@ -102,7 +107,8 @@ export default function OverflowGeoView({
     const setTickedKeys = useCallback((keys: ReadonlySet<string>) => setTicked({ graph, keys }), [graph]);
 
     const svgSource = n1Diagram?.svg ?? null;
-    const preparedSvg = useMemo(() => prepareDimmedNad(svgSource), [svgSource]);
+    const fullViewBox = n1Diagram?.originalViewBox ?? null;
+    const preparedSvg = useMemo(() => prepareDimmedNad(svgSource, fullViewBox), [svgSource, fullViewBox]);
 
     // Mounted before usePanZoom caches its svg (declared first on purpose,
     // as in ActionOverviewDiagram).
@@ -248,6 +254,18 @@ export default function OverflowGeoView({
         onPinsToggle?.(enabled);
         interactionLogger.record('overflow_pins_toggled', { enabled });
     }, [onPinsToggle]);
+    // Logged as the overview's own checkboxes.
+    const toggleUnsimulated = useCallback((enabled: boolean) => {
+        if (!overviewFilters || !onOverviewFiltersChange) return;
+        interactionLogger.record('overview_unsimulated_toggled', { enabled });
+        onOverviewFiltersChange({ ...overviewFilters, showUnsimulated: enabled });
+    }, [overviewFilters, onOverviewFiltersChange]);
+    const toggleCombinedOnly = useCallback((enabled: boolean) => {
+        if (!overviewFilters || !onOverviewFiltersChange) return;
+        interactionLogger.record('overview_filter_changed', { kind: 'combined_only', enabled });
+        onOverviewFiltersChange({ ...overviewFilters, showCombinedOnly: enabled });
+    }, [overviewFilters, onOverviewFiltersChange]);
+    const filtersEditable = !!overviewFilters && !!onOverviewFiltersChange;
     const zoom = (factor: number) => {
         const vb = pz.viewBox;
         if (!vb) return;
@@ -288,6 +306,10 @@ export default function OverflowGeoView({
                     pinsEnabled={pinsEnabled}
                     pinsAvailable={!!pins?.length}
                     onPinsToggle={onPinsToggle ? togglePins : undefined}
+                    showUnsimulated={overviewFilters?.showUnsimulated}
+                    onShowUnsimulated={filtersEditable ? toggleUnsimulated : undefined}
+                    combinedOnly={overviewFilters?.showCombinedOnly}
+                    onCombinedOnly={filtersEditable ? toggleCombinedOnly : undefined}
                     unplaced={unplaced}
                 />
             )}

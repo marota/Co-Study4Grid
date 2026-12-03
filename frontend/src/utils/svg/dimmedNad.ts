@@ -4,6 +4,7 @@
 // you can obtain one at http://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 
+import type { ViewBox } from '../../types';
 import { resetFlowVisuals } from './loadingVisuals';
 
 /**
@@ -12,7 +13,10 @@ import { resetFlowVisuals } from './loadingVisuals';
  *
  * `svgSource` is the N-1 tab's SVG: a string, or the element the tab has
  * mounted (svgPatch DOM recycling) — cloned then, never adopted, without
- * the tab's Impacts / Loading decoration.
+ * the tab's Impacts / Loading decoration. The mounted element carries the
+ * tab's current zoom in its `viewBox` (usePanZoom writes it there, zoomed
+ * on the contingency): pass the diagram's own `fullViewBox` so the clone
+ * gets it back and the dimming covers the whole network, not that zoom.
  *
  * The dimming is a semi-transparent `<rect class="nad-overview-dim-rect">`
  * appended after the NAD content (10 % beyond the viewBox for pan
@@ -21,7 +25,10 @@ import { resetFlowVisuals } from './loadingVisuals';
  * Back to front: anything inserted at the start, the NAD, the rect, then
  * the layers appended after it.
  */
-export const prepareDimmedNad = (svgSource: string | SVGSVGElement | null | undefined): SVGSVGElement | null => {
+export const prepareDimmedNad = (
+    svgSource: string | SVGSVGElement | null | undefined,
+    fullViewBox?: ViewBox | null,
+): SVGSVGElement | null => {
     if (!svgSource) return null;
     let svg: SVGSVGElement | null;
     if (typeof svgSource === 'string') {
@@ -32,6 +39,9 @@ export const prepareDimmedNad = (svgSource: string | SVGSVGElement | null | unde
         resetFlowVisuals(svg);
     }
     if (!svg || svg.nodeName !== 'svg') return null;
+    if (fullViewBox) {
+        svg.setAttribute('viewBox', `${fullViewBox.x} ${fullViewBox.y} ${fullViewBox.w} ${fullViewBox.h}`);
+    }
 
     // Fill the container; the viewBox is all usePanZoom moves.
     svg.setAttribute('width', '100%');

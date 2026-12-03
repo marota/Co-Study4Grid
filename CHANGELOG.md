@@ -26,7 +26,8 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
     consumption blue), a hub in a diamond, its display name placed without
     overlap.
 - **A React layers panel**: the recommender viewer's layers and rule,
-  *Dim reports under N MW*, the action pins toggle.
+  *Dim reports under N MW*, the action pins toggle with its *Show
+  unsimulated* / *Combined only* filters.
 - **As on the other tabs**: pan / zoom, hover name, click to zoom on a
   voltage level, double-click for its SLD. The action pins sit where the
   overview puts them and share the iframe's popover / SLD / simulate

@@ -216,6 +216,9 @@ const ActionOverviewDiagram: React.FC<ActionOverviewDiagramProps> = ({
     // depend on the same primitive, not on the full `n1Diagram`
     // object identity.
     const svgSource = n1Diagram?.svg ?? null;
+    // The diagram's own viewBox: a mounted N-1 element carries the N-1
+    // tab's current zoom in its `viewBox` attribute instead.
+    const fullViewBox = n1Diagram?.originalViewBox ?? null;
     // `svgReady` is derived, not stateful: svg injection happens
     // synchronously in the layout effect below (which is declared
     // BEFORE usePanZoom so its layout effect runs first, i.e. the
@@ -234,10 +237,10 @@ const ActionOverviewDiagram: React.FC<ActionOverviewDiagramProps> = ({
     /* eslint-disable react-hooks/purity -- performance.now() is side-effect-free in practice (timing only) */
     const preparedSvg = useMemo<SVGSVGElement | null>(() => {
         const start = performance.now();
-        const svg = prepareDimmedNad(svgSource);
+        const svg = prepareDimmedNad(svgSource, fullViewBox);
         if (svg) console.log(`[SVG] Action overview pre-parse took ${(performance.now() - start).toFixed(2)}ms`);
         return svg;
-    }, [svgSource]);
+    }, [svgSource, fullViewBox]);
     /* eslint-enable react-hooks/purity */
 
     // Three-pass pin build so combined-action constituents are kept
@@ -377,6 +380,7 @@ const ActionOverviewDiagram: React.FC<ActionOverviewDiagramProps> = ({
     // user still sees the full network the moment the tab opens.
     const initialViewBox = useMemo<ViewBox | null>(() => {
         if (fitRect) return fitRect;
+        if (fullViewBox) return fullViewBox;
         if (!svgSource) return null;
         const vbAttr = typeof svgSource === 'string'
             ? (svgSource.match(/viewBox=["']([^"']+)["']/)?.[1] ?? null)
@@ -385,7 +389,7 @@ const ActionOverviewDiagram: React.FC<ActionOverviewDiagramProps> = ({
         const parts = vbAttr.split(/\s+|,/).map(parseFloat);
         if (parts.length !== 4 || parts.some(p => !Number.isFinite(p))) return null;
         return { x: parts[0], y: parts[1], w: parts[2], h: parts[3] };
-    }, [fitRect, svgSource]);
+    }, [fitRect, fullViewBox, svgSource]);
 
     // Inject the pre-parsed SVGSVGElement into the container using
     // `replaceChildren()` — zero extra parse, matching the

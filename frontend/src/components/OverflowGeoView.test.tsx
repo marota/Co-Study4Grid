@@ -10,6 +10,7 @@ import '@testing-library/jest-dom/vitest';
 import OverflowGeoView from './OverflowGeoView';
 import type { DiagramData, MetadataIndex, OverflowGraph } from '../types';
 import { interactionLogger } from '../utils/interactionLogger';
+import { DEFAULT_ACTION_OVERVIEW_FILTERS } from '../utils/actionTypes';
 
 const getOverflowGraph = vi.fn();
 vi.mock('../api', async (importOriginal) => {
@@ -131,6 +132,27 @@ describe('OverflowGeoView', () => {
                 active monitoringFactor={0.95} pins={pins} pinsEnabled onPinsToggle={onPinsToggle} />,
         );
         await waitFor(() => expect(container.querySelector('.nad-action-overview-pins')).not.toBeNull());
+    });
+
+    it('sets the shared Show unsimulated / Combined only filters, as the overview does, only while the pins are on', async () => {
+        const onOverviewFiltersChange = vi.fn();
+        const pins = [{ actionId: 'act1', substation: 'VL_B', nodeCandidates: ['VL_B'], label: '90%', severity: 'green' as const, isSelected: false, isRejected: false }];
+        const overviewFilters = { ...DEFAULT_ACTION_OVERVIEW_FILTERS, showCombinedOnly: true };
+        const { rerender } = renderView({ pins, pinsEnabled: false, onPinsToggle: vi.fn(), overviewFilters, onOverviewFiltersChange });
+        expect(await screen.findByTestId('overflow-geo-show-unsimulated')).toBeDisabled();
+        expect(screen.getByTestId('overflow-geo-combined-only')).toBeChecked();
+        rerender(
+            <OverflowGeoView pdfUrl="/results/pdf/Overflow_Graph_x.html" n1Diagram={N1} n1MetaIndex={META()}
+                active monitoringFactor={0.95} pins={pins} pinsEnabled onPinsToggle={vi.fn()}
+                overviewFilters={overviewFilters} onOverviewFiltersChange={onOverviewFiltersChange} />,
+        );
+        fireEvent.click(screen.getByTestId('overflow-geo-show-unsimulated'));
+        expect(onOverviewFiltersChange).toHaveBeenLastCalledWith({ ...overviewFilters, showUnsimulated: true });
+        fireEvent.click(screen.getByTestId('overflow-geo-combined-only'));
+        expect(onOverviewFiltersChange).toHaveBeenLastCalledWith({ ...overviewFilters, showCombinedOnly: false });
+        const log = interactionLogger.getLog();
+        expect(log.find(e => e.type === 'overview_unsimulated_toggled')?.details).toEqual({ enabled: true });
+        expect(log.find(e => e.type === 'overview_filter_changed')?.details).toEqual({ kind: 'combined_only', enabled: false });
     });
 
     it('greys the pins toggle while there is no action to pin', async () => {

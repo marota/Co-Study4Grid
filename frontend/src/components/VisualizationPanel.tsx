@@ -1018,6 +1018,7 @@ const VisualizationPanel: React.FC<VisualizationPanelProps> = ({
                                 pins={overflowPins} pinsEnabled={overflowPinsEnabled} onPinsToggle={onOverflowPinsToggle}
                                 pinActions={overflowPinActions} actions={result.actions}
                                 selectedActionIds={selectedActionIds} rejectedActionIds={rejectedActionIds}
+                                overviewFilters={overviewFilters} onOverviewFiltersChange={onOverviewFiltersChange}
                             />
                         )}
                         {/* Floating ActionCard popover anchored on the

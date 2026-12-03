@@ -21,6 +21,12 @@ interface OverflowGeoLayersPanelProps {
     /** Actions to pin (the analysis' suggestions are shown): else the toggle is greyed. */
     pinsAvailable?: boolean;
     onPinsToggle?: (enabled: boolean) => void;
+    /** The pins' two filters, shared with the Remedial action overview and
+     *  the hierarchical view's sidebar; inactive while the pins are off. */
+    showUnsimulated?: boolean;
+    onShowUnsimulated?: (enabled: boolean) => void;
+    combinedOnly?: boolean;
+    onCombinedOnly?: (enabled: boolean) => void;
     /** Lines of the graph the NAD does not draw (left out of the map). */
     unplaced: number;
 }
@@ -65,13 +71,25 @@ const linkButton: React.CSSProperties = {
 /**
  * The Geo view's controls, floating over the map: the recommender viewer's
  * layers (same sections, labels and members as the hierarchical view's
- * sidebar), the report threshold and the action pins toggle.
+ * sidebar), the report threshold, the action pins toggle and its
+ * *Show unsimulated* / *Combined only* filters.
  */
 export default function OverflowGeoLayersPanel({
-    layers, ticked, onToggle, onAll, threshold, maxReport, onThreshold, pinsEnabled, pinsAvailable = true, onPinsToggle, unplaced,
+    layers, ticked, onToggle, onAll, threshold, maxReport, onThreshold, pinsEnabled, pinsAvailable = true, onPinsToggle,
+    showUnsimulated, onShowUnsimulated, combinedOnly, onCombinedOnly, unplaced,
 }: OverflowGeoLayersPanelProps) {
     const [open, setOpen] = useState(true);
     const max = Math.max(1, Math.ceil(maxReport));
+    const pinsOn = !!pinsEnabled && pinsAvailable;
+    const pinFilter = (testId: string, label: string, title: string, checked: boolean | undefined, onChange: (enabled: boolean) => void) => (
+        <label title={title} style={{
+            display: 'flex', alignItems: 'center', gap: space[1], paddingLeft: space[4],
+            cursor: pinsOn ? 'pointer' : 'default', opacity: pinsOn ? 1 : 0.5,
+        }}>
+            <input type="checkbox" checked={!!checked} disabled={!pinsOn} onChange={e => onChange(e.target.checked)} data-testid={testId} />
+            <span>{label}</span>
+        </label>
+    );
     return (
         <div data-testid="overflow-geo-layers" style={{
             position: 'absolute', top: space[2], left: space[2], zIndex: 30, width: '240px',
@@ -131,6 +149,16 @@ export default function OverflowGeoLayersPanel({
                             <input type="checkbox" checked={!!pinsEnabled} disabled={!pinsAvailable} onChange={e => onPinsToggle(e.target.checked)} data-testid="overflow-geo-pins-toggle" />
                             <span>📌 Action pins</span>
                         </label>
+                    )}
+                    {onPinsToggle && onShowUnsimulated && pinFilter(
+                        'overflow-geo-show-unsimulated', 'Show unsimulated',
+                        'Show scored-but-not-yet-simulated actions as dimmed pins. Double-click a dimmed pin to run its simulation.',
+                        showUnsimulated, onShowUnsimulated,
+                    )}
+                    {onPinsToggle && onCombinedOnly && pinFilter(
+                        'overflow-geo-combined-only', 'Combined only',
+                        'Show only pins related to combined actions (computed pairs). Constituents stay on the map dimmed for context.',
+                        combinedOnly, onCombinedOnly,
                     )}
                     {unplaced > 0 && (
                         <div style={{ marginTop: space[1], color: colors.textTertiary, fontStyle: 'italic' }}>

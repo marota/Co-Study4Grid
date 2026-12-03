@@ -30,6 +30,17 @@ describe('prepareDimmedNad', () => {
         expect(mounted.querySelector('.nad-overview-dim-rect')).toBeNull();
     });
 
+    it('dims the whole network, not the zoom the N-1 tab left on the mounted element', () => {
+        const mounted = new DOMParser().parseFromString(SVG, 'image/svg+xml').querySelector('svg') as SVGSVGElement;
+        // usePanZoom zoomed the N-1 tab on the contingency.
+        mounted.setAttribute('viewBox', '40 20 10 5');
+        const svg = prepareDimmedNad(mounted, { x: 0, y: 0, w: 100, h: 50 });
+        expect(svg?.getAttribute('viewBox')).toBe('0 0 100 50');
+        const rect = svg?.querySelector('.nad-overview-dim-rect');
+        expect([rect?.getAttribute('x'), rect?.getAttribute('width')]).toEqual(['-10', '120']);
+        expect(mounted.getAttribute('viewBox')).toBe('40 20 10 5');
+    });
+
     it('has nothing to dim without a source', () => {
         expect(prepareDimmedNad(null)).toBeNull();
         expect(prepareDimmedNad('')).toBeNull();

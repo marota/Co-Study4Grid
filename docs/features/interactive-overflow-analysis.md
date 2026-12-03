@@ -263,9 +263,14 @@ the state tabs (`components/OverflowGeoView.tsx`):
   ticked: nothing dims; else an element dims when none of its layers is
   ticked), *Select all / Unselect all*, *Dim reports under N MW* (an
   overload never), the **Action pins** toggle (greyed while there is
-  nothing to pin) and the count of lines off the map. Logged as in the
-  iframe: `overflow_layer_toggled`, `overflow_select_all_layers`,
-  `overflow_pins_toggled`.
+  nothing to pin) with its two filters — *Show unsimulated* and
+  *Combined only*, the shared `overviewFilters` the Remedial action
+  overview and the iframe sidebar also set (inactive while the pins are
+  off) — and the count of lines off the map. Logged as in the iframe:
+  `overflow_layer_toggled`, `overflow_select_all_layers`,
+  `overflow_pins_toggled`; the two filters as on the overview
+  (`overview_unsimulated_toggled`, `overview_filter_changed` with
+  `kind: 'combined_only'`).
 - **As on the other tabs**: pan / zoom (`usePanZoom`, no canvas proxy —
   the layer would vanish under it), fit / zoom buttons; a voltage level's
   hover name, click (zoom on it) and double-click (its SLD,
