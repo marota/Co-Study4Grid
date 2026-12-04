@@ -33,6 +33,8 @@ interface UseDiagramHighlightsReturn {
   handleViewModeChangeForTab: (tab: TabId, mode: 'network' | 'delta') => void;
   /** Flows / Impacts switched from the SLD overlay (`tab` = its sub-tab): the main window's mode. */
   handleSldViewModeChange: (tab: SldTab, mode: 'network' | 'delta') => void;
+  /** MW / Loading % switched from the SLD overlay (`tab` = its sub-tab, N included): the main window's metric. */
+  handleSldFlowMetricChange: (tab: SldTab, metric: FlowMetric) => void;
   flowMetricForTab: (tab: TabId) => FlowMetric;
   handleFlowMetricChangeForTab: (tab: TabId, metric: FlowMetric) => void;
   /** The readable flow labels: each NAD tab's metadata index and the value labels toggle. */
@@ -148,6 +150,13 @@ export function useDiagramHighlights({
       diagrams.setFlowMetric(metric);
     }
   }, [detachedTabs, diagrams]);
+
+  // The SLD's MW / Loading % switch, as its Flows / Impacts one: the main
+  // window's metric. Loading % reads on N too (each feeder's end loading).
+  const handleSldFlowMetricChange = useCallback((tab: SldTab, metric: FlowMetric) => {
+    interactionLogger.record('flow_metric_changed', { metric, tab, scope: 'sld' });
+    diagrams.setFlowMetric(metric);
+  }, [diagrams]);
 
   // On reattach, drop the tab's detached view-mode and flow-metric
   // entries so the main window's state takes over for that tab from
@@ -341,5 +350,5 @@ export function useDiagramHighlights({
     showValues, onToggleValues, voltageFilter,
   }), [diagrams.nMetaIndex, diagrams.n1MetaIndex, diagrams.actionMetaIndex, showValues, onToggleValues, voltageFilter]);
 
-  return { viewModeForTab, handleViewModeChangeForTab, handleSldViewModeChange, flowMetricForTab, handleFlowMetricChangeForTab, branchLabels };
+  return { viewModeForTab, handleViewModeChangeForTab, handleSldViewModeChange, handleSldFlowMetricChange, flowMetricForTab, handleFlowMetricChangeForTab, branchLabels };
 }

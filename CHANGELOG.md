@@ -35,11 +35,13 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
   pin shows and the **Remedial action** tab glows, as the N-1 tab does,
   until you visit it. Clicking an action card (feed or pin card) still
   opens it on the Remedial action tab.
-- **Flows / Impacts from the SLD**: on its N-1 and action sub-tabs the SLD's
-  header switches the mode — the network views' toggle, in the overlay, so
-  both switch together. An SLD opened from Overflow Analysis & Actions, which
-  has no toggle, can read the Impacts too. Logged as `view_mode_changed`
-  with `scope: 'sld'`.
+- **MW / Loading % and Flows / Impacts from the SLD**: the SLD's header
+  switches both — the network views' toggles, in the overlay, so both switch
+  together. An SLD opened from Overflow Analysis & Actions, which has
+  neither toggle, can read the loading and the Impacts too. `MW | Loading %`
+  is on every sub-tab (Loading % reads on N), `Flows | Impacts` on N-1 and
+  action. Logged as `flow_metric_changed` / `view_mode_changed` with
+  `scope: 'sld'`.
 - Interaction log: the overview's `overview_*` events keep their names and
   details, now emitted by the Geo view; a replay of an older log reads
   `diagram_tab_changed { tab: 'action' }` without a selected action as the

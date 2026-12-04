@@ -164,7 +164,9 @@ Co-Study4Grid/
 │       │                          # ExplorePairsTab, SldOverlay, SldEditPanel
 │       │                          # (interactive maneuver list, 0.8.0),
 │       │                          # SldInjectionPopover (SLD load/gen active-
-│       │                          # power editor bubble), DetachableTabHost,
+│       │                          # power editor bubble), SldViewSwitches (its
+│       │                          # header's MW | Loading % and Flows | Impacts —
+│       │                          # the network views' toggles), DetachableTabHost,
 │       │                          # MemoizedSvgContainer, ErrorBoundary, NoticesPanel
 │       │                          # (PR #122 tier system), DiagramLegend (PR #122),
 │       │                          # InspectSearchField + DetachedPlaceholder (PR #116

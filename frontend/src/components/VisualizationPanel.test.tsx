@@ -832,6 +832,20 @@ describe('VisualizationPanel', () => {
             expect(onSldViewModeChange).toHaveBeenCalledWith('action', 'delta');
         });
 
+        it('switches MW / Loading % from the SLD', () => {
+            const onSldFlowMetricChange = vi.fn();
+            const vlOverlay = {
+                vlName: 'VL_A', actionId: null, svg: '<svg><g/></svg>',
+                sldMetadata: null, loading: false, error: null, tab: 'n' as TabId,
+                branch_loading: { L1: [40, 41] },
+            };
+            render(<VisualizationPanel {...createDefaultProps({
+                vlOverlay, activeTab: 'overflow', flowMetric: 'p', onSldFlowMetricChange,
+            })} />);
+            fireEvent.click(screen.getByTestId('sld-flow-metric-loading'));
+            expect(onSldFlowMetricChange).toHaveBeenCalledWith('n', 'loading');
+        });
+
         it('hands the overlay the main window\'s MW / Loading % metric', () => {
             const vlOverlay = {
                 vlName: 'VL_A', actionId: null, svg: '<svg><g/></svg>',

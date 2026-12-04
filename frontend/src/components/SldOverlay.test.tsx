@@ -222,6 +222,38 @@ describe('SldOverlay', () => {
             expect(pLabel(container).textContent).toBe('-19');
             expect(screen.queryByTestId('sld-overlay-metric')).toBeNull();
         });
+
+        it('switches MW / Loading % from the header, on N too', () => {
+            const onFlowMetricChange = vi.fn();
+            const { rerender } = render(<SldOverlay {...defaultProps} vlOverlay={{ ...loadingOverlay(), tab: 'n' }}
+                flowMetric="p" onFlowMetricChange={onFlowMetricChange} />);
+            expect(screen.getByTestId('sld-flow-metric-p')).toHaveAttribute('aria-pressed', 'true');
+            fireEvent.click(screen.getByTestId('sld-flow-metric-loading'));
+            expect(onFlowMetricChange).toHaveBeenCalledWith('n', 'loading');
+            // The metric already on: nothing to switch.
+            fireEvent.click(screen.getByTestId('sld-flow-metric-p'));
+            expect(onFlowMetricChange).toHaveBeenCalledTimes(1);
+            // It follows the metric it is given — the network views' toggle.
+            rerender(<SldOverlay {...defaultProps} vlOverlay={{ ...loadingOverlay(), tab: 'n' }}
+                flowMetric="loading" onFlowMetricChange={onFlowMetricChange} />);
+            expect(screen.getByTestId('sld-flow-metric-loading')).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('offers no Loading % switch when the SLD carries no loading', () => {
+            render(<SldOverlay {...defaultProps} vlOverlay={{ ...loadingOverlay(), branch_loading: undefined }}
+                flowMetric="p" onFlowMetricChange={vi.fn()} />);
+            expect(screen.queryByTestId('sld-flow-metric-loading')).toBeNull();
+        });
+
+        it('does not drag the overlay when the switch is pressed', () => {
+            render(<SldOverlay {...defaultProps} vlOverlay={loadingOverlay()} flowMetric="p" onFlowMetricChange={vi.fn()} />);
+            const overlay = screen.getByTestId('sld-overlay');
+            const before = overlay.style.left;
+            fireEvent.mouseDown(screen.getByTestId('sld-flow-metric-loading'), { clientX: 10, clientY: 10 });
+            fireEvent.mouseMove(window, { clientX: 80, clientY: 60 });
+            fireEvent.mouseUp(window);
+            expect(overlay.style.left).toBe(before);
+        });
     });
 
     describe('hovering a feeder (the SLD\'s branch tooltip)', () => {

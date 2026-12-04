@@ -142,14 +142,23 @@ on whichever of its N / N-1 / action sub-tabs. The header says which:
 `Loading %` (when on) beside `Flows` / `Impacts`. Its N sub-tab reads Flows,
 like the N tab.
 
-On its N-1 and action sub-tabs, **`Flows | Impacts` is a switch**: it is the
-main window's toggle, in the overlay. Switching it switches the network
-views too, and the network views' toggle switches it — one mode. That is the
-way to read Impacts in an SLD opened from **Overflow Analysis & Actions**,
-which has no Flows / Impacts toggle of its own (its Geo view draws the
-overflow graph, its hierarchical view the recommender's). Logged as
-`view_mode_changed { scope: 'sld', tab: <its sub-tab> }`. `MW | Loading %`
-stays the label of the main window's metric.
+**Both are switches** (`components/SldViewSwitches.tsx`): the main window's
+toggles, in the overlay. Switching one switches the network views too, and
+the network views' toggles switch it — one view. That is the way to change
+the view of an SLD opened from **Overflow Analysis & Actions**, which has
+neither toggle (its Geo view draws the overflow graph, its hierarchical view
+the recommender's).
+
+- **`MW | Loading %`** on every sub-tab, N included: on N, Loading % reads
+  each branch feeder's end loading. Not offered when the voltage level
+  carries no `branch_loading` (the SLD stays in MW). Logged as
+  `flow_metric_changed { scope: 'sld', tab: <its sub-tab> }`.
+- **`Flows | Impacts`** on the N-1 and action sub-tabs; N keeps a `Flows`
+  label (the Impacts' reference). Logged as
+  `view_mode_changed { scope: 'sld', tab: <its sub-tab> }`.
+
+The header wraps: under a long voltage-level name, the switches go to the
+next line rather than out of the overlay.
 
 | | **Flows** | **Impacts** |
 |---|---|---|

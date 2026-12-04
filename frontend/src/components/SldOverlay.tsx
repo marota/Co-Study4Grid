@@ -19,13 +19,8 @@ import SldEditPanel from './SldEditPanel';
 import CopyIdButton from './CopyIdButton';
 import SldInjectionPopover from './SldInjectionPopover';
 import SldFeederHover from './SldFeederHover';
+import SldViewSwitches from './SldViewSwitches';
 import type { SwitchToggleEntry, InjectionChangeEntry } from '../hooks/useSldTopologyEdit';
-
-/** The header's Flows / Impacts switch — the network views' toggle, in the overlay. */
-const SLD_VIEW_MODES: { value: ViewMode; label: string; title: string }[] = [
-    { value: 'network', label: 'Flows', title: 'Flows: the values of this state (the network views switch too)' },
-    { value: 'delta', label: 'Impacts', title: 'Impacts: the change vs the reference state — N for N-1, N-1 for an action (the network views switch too)' },
-];
 
 export interface SldOverlayProps {
     vlOverlay: VlOverlay;
@@ -37,6 +32,8 @@ export interface SldOverlayProps {
      * toggle. Without it the header only shows the mode.
      */
     onViewModeChange?: (tab: SldTab, mode: ViewMode) => void;
+    /** Switch MW / Loading % from the header, on every sub-tab — the main window's metric, like the mode. */
+    onFlowMetricChange?: (tab: SldTab, metric: FlowMetric) => void;
     /**
      * Active power or loading rate — the main window's diagram toggle. In
      * Loading % the branch feeders read their loading (Flows) or its change
@@ -135,7 +132,7 @@ export interface SldOverlayProps {
 }
 
 const SldOverlay: React.FC<SldOverlayProps> = ({
-    vlOverlay, actionViewMode, onViewModeChange, flowMetric = 'p',
+    vlOverlay, actionViewMode, onViewModeChange, onFlowMetricChange, flowMetric = 'p',
     onOverlayClose, onOverlaySldTabChange,
     n1Diagram, actionDiagram,
     selectedContingency, result,
@@ -943,57 +940,15 @@ const SldOverlay: React.FC<SldOverlayProps> = ({
                 onMouseDown={startOverlayDrag}
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 10px', background: colors.successSoft, borderBottom: `1px solid ${colors.successSoft}`, flexShrink: 0, cursor: 'move', userSelect: 'none' }}
             >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
+                    {/* Wraps: the switches go under a long name rather than out of the overlay. */}
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 6px' }}>
                         <span data-testid="sld-overlay-title" title={`Voltage level ${vlOverlay.vlName}`} style={{ fontSize: '13px', fontWeight: 600, color: colors.successText }}>{displayName?.(vlOverlay.vlName) ?? vlOverlay.vlName}</span>
                         <CopyIdButton value={vlOverlay.vlName} label="voltage level id" testId="sld-overlay-copy-id" />
-                        {/* The view the values are in: the diagram toggles' (Flows on N, the Impacts' reference) */}
-                        {sldMetric === 'loading' && (
-                            <span data-testid="sld-overlay-metric" style={{
-                                fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '10px',
-                                background: colors.brandSoft, color: colors.brandStrong,
-                            }}>
-                                Loading %
-                            </span>
-                        )}
-                        {onViewModeChange && vlOverlay.tab !== 'n' ? (
-                            <span data-testid="sld-overlay-view-mode" role="group" aria-label="Flows or Impacts" style={{
-                                display: 'inline-flex', borderRadius: '10px', overflow: 'hidden',
-                                border: `1px solid ${colors.border}`, fontSize: '10px', fontWeight: 700,
-                            }}>
-                                {SLD_VIEW_MODES.map(opt => (
-                                    <button
-                                        key={opt.value}
-                                        type="button"
-                                        data-testid={`sld-view-mode-${opt.value}`}
-                                        aria-pressed={sldView === opt.value}
-                                        title={opt.title}
-                                        onMouseDown={e => e.stopPropagation()}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            if (sldView !== opt.value) onViewModeChange(vlOverlay.tab, opt.value);
-                                        }}
-                                        style={{
-                                            border: 'none', padding: '1px 6px', cursor: 'pointer', font: 'inherit',
-                                            background: sldView === opt.value ? colors.brand : colors.surfaceMuted,
-                                            color: sldView === opt.value ? colors.textOnBrand : colors.textSecondary,
-                                        }}
-                                    >
-                                        {opt.label}
-                                    </button>
-                                ))}
-                            </span>
-                        ) : (
-                            <span data-testid="sld-overlay-view-mode"
-                                title={vlOverlay.tab === 'n' ? 'N is what the Impacts compare against: Flows only' : undefined}
-                                style={{
-                                    fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '10px',
-                                    background: sldView === 'delta' ? colors.brandSoft : colors.surfaceMuted,
-                                    color: sldView === 'delta' ? colors.brandStrong : colors.textPrimary,
-                                }}>
-                                {sldView === 'delta' ? 'Impacts' : 'Flows'}
-                            </span>
-                        )}
+                        {/* The view the values are in — the network views' toggles, switchable here */}
+                        <SldViewSwitches tab={vlOverlay.tab} view={sldView} metric={sldMetric}
+                            loadingAvailable={!!vlOverlay.branch_loading}
+                            onViewModeChange={onViewModeChange} onMetricChange={onFlowMetricChange} />
                     </div>
                     <div style={{ display: 'flex', gap: '4px' }}>
                         {(['n', 'contingency', 'action'] as SldTab[]).filter(tabMode => {

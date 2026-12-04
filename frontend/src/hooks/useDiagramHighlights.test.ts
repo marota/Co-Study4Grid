@@ -304,6 +304,18 @@ describe('useDiagramHighlights — active power vs loading rate', () => {
         expect(diagrams.setActionViewMode).toHaveBeenCalledTimes(1);
     });
 
+    it('the SLD\'s MW / Loading % switch sets the main window\'s metric, on N too', async () => {
+        const { interactionLogger } = await import('../utils/interactionLogger');
+        const record = vi.spyOn(interactionLogger, 'record');
+        const diagrams = makeDiagramsState({ activeTab: 'overflow' });
+        const { result } = render(diagrams, { contingency: {} });
+        act(() => result.current.handleSldFlowMetricChange('n', 'loading'));
+        expect(diagrams.setFlowMetric).toHaveBeenCalledWith('loading');
+        expect(record).toHaveBeenCalledWith('flow_metric_changed', { metric: 'loading', tab: 'n', scope: 'sld' });
+        // A detached N-1 tab keeps its own metric.
+        expect(result.current.flowMetricForTab('contingency')).toBe('p');
+    });
+
     it('routes the toggle to the main window, or to the detached tab only', () => {
         const diagrams = makeDiagramsState({ activeTab: 'n' });
         const { result } = render(diagrams, { action: {} });
