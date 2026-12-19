@@ -287,6 +287,29 @@ class TestComputeLoadingEvolution:
         # A has no N-1 loading: it is neither a rise nor a drop.
         assert out["most_increased"] == self._change("B", 0.9, 0.95)
 
+    def test_constraints_each_with_its_loading_in_the_given_order(self):
+        # DESELECTED is out of the monitored scope (left out of the analysis):
+        # still one of the constraints, still given.
+        names = ["SELECTED", "DESELECTED", "OTHER"]
+        before = self._obs(names, [1.10, 1.02, 0.5])
+        after = self._obs(names, [0.90, 1.05, 0.6])
+        out = action_enrichment.compute_loading_evolution(
+            before, after, "DESELECTED", monitoring_factor=1.0, monitored={"SELECTED", "OTHER"},
+            constraints=["DESELECTED", "SELECTED", "GONE"])
+        assert out["constraints"] == [
+            self._change("DESELECTED", 1.02, 1.05), self._change("SELECTED", 1.10, 0.90)]
+        no_list = action_enrichment.compute_loading_evolution(before, after, "OTHER", monitoring_factor=1.0)
+        assert no_list["constraints"] == []
+        assert no_list["overloads_after"] == []
+
+    def test_overloads_after_with_their_n1_loading(self):
+        names = ["OVL", "NEW"]
+        before = self._obs(names, [1.10, 0.85])
+        after = self._obs(names, [0.90, 1.02])
+        out = action_enrichment.compute_loading_evolution(
+            before, after, "NEW", monitoring_factor=1.0, overloaded_after=["NEW", "GONE"])
+        assert out["overloads_after"] == [self._change("NEW", 0.85, 1.02)]
+
     def test_missing_or_unreadable_observation_gives_none(self):
         obs = self._obs(["A"], [0.9])
         assert action_enrichment.compute_loading_evolution(None, obs, "A", 0.95) is None

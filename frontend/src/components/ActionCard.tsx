@@ -73,11 +73,12 @@ const TIPS = {
     maxLoading: 'Max loading — the highest line loading in the network after this action',
     stillMax: 'The line the contingency overloads is still the most loaded line after this action',
     stillMaxWasMost: 'The line the contingency overloads is still the most loaded line after this action — it was already the most loaded before it (N-1 state)',
-    after: 'Loading after this action of the lines the contingency overloads',
+    newConstraints: 'New constraints — the lines this action overloads that the contingency did not: their loading before (N-1) → after it',
+    after: 'Loading after this action of the lines the contingency overloads — all of them, those left out of the analysis too: before (N-1) → after',
     halfOpen: 'Line open at one end — this loading is the line\'s capacitive charging current (reactive power, the MVAr shown), not real power flow. The line carries no active power (the diagrams show 0).',
     location: 'Where the action acts',
     tapStart: 'Tap start — the phase shifter\'s tap before the action (N state)',
-    wasMost: 'Was the most loaded of the lines the contingency overloads, before this action (N-1 state)',
+    wasMost: 'the most loaded of the lines the contingency overloads before this action',
     rise: `Largest rise — of the lines this action leaves at or above ${LOADING_EVOLUTION_THRESHOLD * 100}%, the one whose loading rose the most`,
     drop: `Largest drop — of the lines at or above ${LOADING_EVOLUTION_THRESHOLD * 100}% before this action (N-1 state), the one whose loading fell the most (a line the action opens is not counted)`,
 };
@@ -230,7 +231,8 @@ const ActionCard: React.FC<ActionCardProps> = ({
                 {before == null ? rate : (
                     <span
                         data-testid={`action-card-${id}-change-${line}`}
-                        title={loadingChangeTooltip(displayName(line), before, rho)}
+                        title={loadingChangeTooltip(displayName(line), before, rho)
+                            + (evolution.constraints.length > 1 && line === evolution.worstOverload ? ` — ${TIPS.wasMost}` : '')}
                         style={{ whiteSpace: 'nowrap', cursor: 'help' }}
                     >
                         <span style={{ color: colors.textTertiary }}>{formatLoading(before)}</span>
@@ -266,10 +268,13 @@ const ActionCard: React.FC<ActionCardProps> = ({
         display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '2px 6px', minWidth: 0,
     };
 
-    // The overloads after the action, less the one the max-loading row
-    // already gives: when the most loaded line is still the overloaded one,
-    // a second row would only repeat it.
-    const overloadsAfter = (details.rho_after ?? []).map((rho, i) => ({ rho, line: linesOverloaded[i] || `line ${i}` }));
+    // The viewing card's N-1 → after figures (utils/loadingEvolution).
+    const evolution = loadingEvolutionView(details, linesOverloaded);
+    // Every constraint of the contingency — those left out of the analysis
+    // too — after the action, less the one the max-loading row already gives:
+    // when the most loaded line is still the overloaded one, a second row
+    // would only repeat it.
+    const overloadsAfter = evolution.constraints.map(c => ({ rho: c.after, line: c.line }));
     const isMaxRow = (o: { rho: number; line: string }) =>
         details.max_rho != null && o.line === details.max_rho_line
         && (o.rho * 100).toFixed(1) === (details.max_rho * 100).toFixed(1);
@@ -280,15 +285,18 @@ const ActionCard: React.FC<ActionCardProps> = ({
     // loading are on hover.
     const stillOverloaded = overloadsAfterAction(details, linesOverloaded, monitoringFactor);
     const stillOverloadedTip = stillOverloaded.length > 1 ? overloadsTooltip(stillOverloaded, displayName) : '';
+    // On the viewing card, under the most loaded line: the other lines the
+    // action overloads that were no constraint before it (nor in N).
+    const priorConstraints = new Set([...linesOverloaded, ...evolution.constraints.map(c => c.line)]);
+    const newConstraints = stillOverloaded.filter((o): o is typeof o & { rho: number } =>
+        o.rho != null && !o.preExisting && o.line !== details.max_rho_line && !priorConstraints.has(o.line));
 
-    // The viewing card's N-1 → after figures (utils/loadingEvolution): each
-    // row it shows reads ``before → after``; the contingency's overload that
-    // was the most loaded, the largest rise and the largest drop are marked
-    // by a pictogram in front of their row's figure — its meaning on hover —
-    // or get a row of their own when no row shows their line.
-    const evolution = loadingEvolutionView(details, linesOverloaded);
+    // Each row of the viewing card reads ``before → after``; the largest rise
+    // and the largest drop are marked by a pictogram in front of their row's
+    // figure — its meaning on hover — or get a row of their own when no row
+    // shows their line.
     const before = (line: string) => (isViewing ? evolution.before(line) : null);
-    const shownLines = new Set([details.max_rho_line, ...otherOverloads.map(o => o.line)].filter(Boolean));
+    const shownLines = new Set([details.max_rho_line, ...otherOverloads.map(o => o.line), ...newConstraints.map(o => o.line)].filter(Boolean));
     const ownRows = ([['rise', evolution.rise], ['drop', evolution.drop]] as const)
         .filter((r): r is readonly ['rise' | 'drop', LoadingChange & { rho_after: number }] =>
             r[1] != null && r[1].rho_after != null && !shownLines.has(r[1].line));
@@ -300,14 +308,12 @@ const ActionCard: React.FC<ActionCardProps> = ({
         </span>
     );
     // On the max row, a contingency overload still the most loaded: the
-    // crown when it was the most loaded before too, else the overload's
-    // peak-line pictogram.
+    // overloads' peak-line pictogram. Of several overloads, the one that was
+    // the most loaded is told on hovering its figure.
     const evolutionMarkers = (line: string, isMaxRow = false): React.ReactNode[] => [
         ...(isMaxRow && maxIsOverload
-            ? [line === evolution.worstOverload
-                ? marker('still-max', 'crown', TIPS.stillMaxWasMost)
-                : marker('still-max', 'after', TIPS.stillMax)]
-            : line === evolution.worstOverload ? [marker('was-most', 'crown', TIPS.wasMost)] : []),
+            ? [marker('still-max', 'after', line === evolution.worstOverload ? TIPS.stillMaxWasMost : TIPS.stillMax)]
+            : []),
         ...(line === evolution.rise?.line ? [marker('rise-mark', 'rise', TIPS.rise, trendColor.rise)] : []),
         ...(line === evolution.drop?.line ? [marker('drop-mark', 'drop', TIPS.drop, trendColor.drop)] : []),
     ];
@@ -505,6 +511,22 @@ const ActionCard: React.FC<ActionCardProps> = ({
                             </span>
                         )}
                     </div>
+                    {isViewing && newConstraints.length > 0 && (
+                        <div data-testid={`action-card-${id}-new-constraints`} style={{ display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
+                            <span title={TIPS.newConstraints} aria-label={TIPS.newConstraints} role="img"
+                                style={{ display: 'inline-flex', color: colors.dangerText, marginTop: '2px' }}>
+                                <Glyph kind="warning" />
+                            </span>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                                {newConstraints.map(o => (
+                                    <span key={o.line} style={figureRowStyle}>
+                                        {evolutionMarkers(o.line)}
+                                        {loadingFigure(o.rho, o.line, severityColors[severityOf(o.rho)].border, true, before(o.line))}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     {isViewing && (overloadsAfter.length === 0 || otherOverloads.length > 0) && (
                         <div data-testid={`action-card-${id}-after`} style={{ display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
                             <span title={TIPS.after} aria-label={TIPS.after} role="img"
@@ -514,8 +536,8 @@ const ActionCard: React.FC<ActionCardProps> = ({
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                                 {overloadsAfter.length === 0
                                     ? '—'
-                                    : otherOverloads.map((o, i) => (
-                                        <span key={i} style={figureRowStyle}>
+                                    : otherOverloads.map(o => (
+                                        <span key={o.line} style={figureRowStyle}>
                                             {evolutionMarkers(o.line)}
                                             {loadingFigure(o.rho, o.line, severityColors[severityOf(o.rho)].border, true, before(o.line))}
                                         </span>

@@ -542,8 +542,13 @@ class TestComputeActionMetrics:
             branches_with_limits={"L1", "L2", "L3"},
             monitoring_factor=1.0,
             worsening_threshold=0.02,
+            constraint_names=["L1", "L2"],
         )
         evolution = metrics["loading_evolution"]
+        # The constraints, the deselected / pre-existing L2 too.
+        assert [c["line"] for c in evolution["constraints"]] == ["L1", "L2"]
+        assert evolution["constraints"][0]["rho_after"] == pytest.approx(0.8)
+        assert evolution["overloads_after"] == []  # L1 cleared, L2 a pre-existing N overload
         assert metrics["max_rho_line"] == "L3"
         assert evolution["max_line"] == {"line": "L3", "rho_before": pytest.approx(0.5), "rho_after": pytest.approx(0.9)}
         assert evolution["most_increased"]["line"] == "L3"

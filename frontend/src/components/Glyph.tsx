@@ -10,7 +10,7 @@ import React from 'react';
 export type GlyphKind =
     | 'gauge' | 'after' | 'openEnd' | 'user' | 'model' | 'pin'
     | 'copy' | 'check' | 'star' | 'cross' | 'warning' | 'info' | 'table'
-    | 'rise' | 'drop' | 'crown';
+    | 'rise' | 'drop';
 
 // Same family as ActionTypeIcon / SeverityIcon: a 16-unit grid, 1.6
 // strokes, `currentColor` — the caller owns the tint, the glyph the shape.
@@ -94,13 +94,6 @@ const GLYPHS: Record<GlyphKind, React.ReactNode> = {
         <>
             <path d="M2 3.5 L6.2 7.7 L8.8 5.4 L14 11" />
             <path d="M10.2 11 H14 V7.2" />
-        </>
-    ),
-    // A crown: the line that was the most loaded.
-    crown: (
-        <>
-            <path d="M2.4 12 L1.8 5 L5.4 8.2 L8 3.4 L10.6 8.2 L14.2 5 L13.6 12 Z" />
-            <path d="M2.6 14.2 H13.4" />
         </>
     ),
     // A grid of rows and columns: the actions compared side by side.

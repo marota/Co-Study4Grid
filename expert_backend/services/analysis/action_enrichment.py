@@ -302,6 +302,8 @@ def compute_loading_evolution(
     monitoring_factor: float,
     monitored: Iterable[str] | None = None,
     threshold: float = LOADING_EVOLUTION_THRESHOLD,
+    constraints: Iterable[str] | None = None,
+    overloaded_after: Iterable[str] | None = None,
 ) -> dict | None:
     """How the action moved the line loadings, from the N-1 state
     (``obs_before``) to after the action (``obs_after``).
@@ -316,7 +318,13 @@ def compute_loading_evolution(
     - ``most_decreased``: among the ``monitored`` lines at or above
       ``threshold`` in the N-1 state and still in service after the action (a
       line it opens is not relieved, it is cut), the one whose loading fell the
-      most.
+      most;
+    - ``constraints``: each line of ``constraints`` — the lines the contingency
+      overloads, those the operator left out of the analysis too — in that
+      order (a line the observations do not know is left out);
+    - ``overloads_after``: the same for each line of ``overloaded_after`` (the
+      action's ``lines_overloaded_after``) — the card tells the new
+      constraints by their N-1 loading too.
 
     ``monitored`` (line names; ``None`` = every line) is the scope of the
     action's ``max_rho``. ``None`` when an observation is missing or cannot be
@@ -352,7 +360,14 @@ def compute_loading_evolution(
             return _loading_change(names, before, after, i)
 
         max_index = names.index(str(max_rho_line)) if max_rho_line and str(max_rho_line) in names else None
+        position = {n: i for i, n in enumerate(names)}
+
+        def changes(lines: Iterable[str] | None) -> list[dict]:
+            return [_loading_change(names, before, after, position[str(n)]) for n in (lines or []) if str(n) in position]
+
         return {
+            "constraints": changes(constraints),
+            "overloads_after": changes(overloaded_after),
             "max_line": _loading_change(names, before, after, max_index) if max_index is not None else None,
             "most_increased": pick(scope & (after >= threshold) & (change > _MIN_LOADING_CHANGE), 1.0),
             "most_decreased": pick(

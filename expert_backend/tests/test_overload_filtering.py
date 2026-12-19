@@ -44,6 +44,8 @@ class TestOverloadFiltering:
         # Verify lines_we_care_about was updated (LINE_2 was deselected)
         assert service._analysis_context["lines_we_care_about"] == {"LINE_1", "LINE_3"}
         assert service._analysis_context["lines_overloaded_names"] == ["LINE_1"]
+        # Every N-1 overload stays known: the action cards' constraints.
+        assert service._analysis_context["lines_overloaded_names_all"] == ["LINE_1", "LINE_2"]
 
     @patch("expert_backend.services.analysis_mixin.run_analysis_step2_graph")
     @patch("expert_backend.services.analysis_mixin.run_analysis_step2_discovery")

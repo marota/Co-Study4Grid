@@ -14,12 +14,24 @@ import type { ActionDetail, LoadingChange } from '../types';
  */
 export const LOADING_EVOLUTION_THRESHOLD = 0.8;
 
-type EvolutionDetails = Pick<ActionDetail, 'rho_before' | 'max_rho_line' | 'loading_evolution'>;
+type EvolutionDetails = Pick<ActionDetail, 'rho_before' | 'rho_after' | 'max_rho_line' | 'loading_evolution'>;
+
+/** One of the contingency's constraints on the card: its loading N-1 → after the action. */
+export interface ConstraintRow {
+    line: string;
+    before: number | null;
+    after: number;
+}
 
 /** What the viewing action card reads of how the action moved the loadings, N-1 → after it. */
 export interface LoadingEvolutionView {
     /** The N-1 loading of a line, when the card has it (`null` otherwise). */
     before: (line: string) => number | null;
+    /**
+     * Every line the contingency overloads, most loaded before the action
+     * first — those left out of the analysis too, when the backend gave them.
+     */
+    constraints: ConstraintRow[];
     /** The contingency's overload that was the most loaded before the action (N-1). */
     worstOverload: string | null;
     /** The line the action loads the most among those it leaves at or above the threshold. */
@@ -29,40 +41,53 @@ export interface LoadingEvolutionView {
 }
 
 /**
+ * The contingency's constraints, N-1 → after the action: the backend's
+ * `loading_evolution.constraints` (every N-1 overload, the ones the operator
+ * left out of the analysis included), else — a payload that predates it —
+ * the analysed overloads, from `rho_before` / `rho_after` (aligned with
+ * `linesOverloaded`). Most loaded before the action first.
+ */
+function constraintRows(details: EvolutionDetails, linesOverloaded: readonly string[]): ConstraintRow[] {
+    const given = details.loading_evolution?.constraints;
+    const rows = given?.length
+        ? given.map(c => ({ line: c.line, before: c.rho_before, after: c.rho_after }))
+        : linesOverloaded.map((line, i) => ({
+            line, before: details.rho_before?.[i] ?? null, after: details.rho_after?.[i] ?? null,
+        }));
+    return rows
+        .filter((r): r is ConstraintRow => r.after != null)
+        .sort((a, b) => (b.before ?? -Infinity) - (a.before ?? -Infinity));
+}
+
+/**
  * The N-1 → after-action figures of an action card. The N-1 loading of a line
- * comes from the backend's `loading_evolution` (the max line, the rise, the
- * drop) or from `rho_before` for the contingency's overloads (aligned with
- * `linesOverloaded`); a session saved before `loading_evolution` existed
- * still has the latter, and no rise / drop.
+ * comes from the contingency's constraints (see `constraintRows`) or from the
+ * backend's `loading_evolution` (the max line, the rise, the drop, the lines
+ * still overloaded after the action); a session
+ * saved before `loading_evolution` existed has the analysed overloads only,
+ * and no rise / drop.
  */
 export function loadingEvolutionView(details: EvolutionDetails, linesOverloaded: readonly string[]): LoadingEvolutionView {
     const evolution = details.loading_evolution ?? null;
+    const constraints = constraintRows(details, linesOverloaded);
     const beforeOf = new Map<string, number>();
+    for (const c of constraints) {
+        if (c.before != null) beforeOf.set(c.line, c.before);
+    }
     (details.rho_before ?? []).forEach((rho, i) => {
         const line = linesOverloaded[i];
-        if (line !== undefined && rho != null) beforeOf.set(line, rho);
+        if (line !== undefined && rho != null && !beforeOf.has(line)) beforeOf.set(line, rho);
     });
-    for (const change of [evolution?.max_line, evolution?.most_increased, evolution?.most_decreased]) {
+    for (const change of [evolution?.max_line, evolution?.most_increased, evolution?.most_decreased, ...(evolution?.overloads_after ?? [])]) {
         if (change && change.rho_before != null && !beforeOf.has(change.line)) beforeOf.set(change.line, change.rho_before);
-    }
-
-    let worstOverload: string | null = null;
-    let worstRho = -Infinity;
-    const rhoBefore = details.rho_before ?? [];
-    for (let i = 0; i < rhoBefore.length; i++) {
-        const line = linesOverloaded[i];
-        const rho = rhoBefore[i];
-        if (line !== undefined && rho != null && rho > worstRho) {
-            worstOverload = line;
-            worstRho = rho;
-        }
     }
 
     const known = (change: LoadingChange | null | undefined): LoadingChange | null =>
         change && change.rho_after != null ? change : null;
     return {
         before: (line: string) => beforeOf.get(line) ?? null,
-        worstOverload,
+        constraints,
+        worstOverload: constraints[0]?.before != null ? constraints[0].line : null,
         rise: known(evolution?.most_increased),
         drop: known(evolution?.most_decreased),
     };

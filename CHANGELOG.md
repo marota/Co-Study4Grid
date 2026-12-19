@@ -10,22 +10,28 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
 ### Features — action card: loadings before → after the action
 
 - **The viewing card reads each loading N-1 → after the action**:
-  `85.2% → 97.1%  LINE_A` for the most loaded line, and for every overload
-  of the contingency. The hover text gives both rates and the change in
-  points.
+  `85.2% → 97.1%  LINE_A` for the most loaded line, and for **every
+  constraint the contingency had** — most loaded first, those left out of
+  the analysis included (before, the card listed the analysed ones only).
+  The hover text gives both rates and the change in points.
+- **New constraints under the most loaded line**: the other lines the action
+  overloads that the contingency did not, each before → after (warning
+  pictogram). When it creates none, the most loaded line stands alone.
 - **No words added — a pictogram in front of the figure, its meaning on
-  hover**: a crown for the contingency's overload that was the most loaded
-  before the action (it also replaces the max row's *still the most loaded*
-  words), a rising trend for the **largest rise** (of the lines the action
+  hover**: a rising trend for the **largest rise** (of the lines the action
   leaves at or above 80 %, the one it loads the most), a falling trend for
   the **largest drop** (of the lines at or above 80 % in N-1 and still in
   service, the one it relieves the most). A rise / drop whose line no row
-  shows gets a row of its own, led by its trend.
+  shows gets a row of its own, led by its trend. The max row's *still the
+  most loaded* words become the overloads' peak-line pictogram; of several
+  overloads, the one that was the most loaded is told on hovering its figure.
 - **The sidebar summary's overloads read the same way**, before → after the
   contingency: `MANDAL71WARAN (78.0% → 105.2%)` (the N rate was on hover only).
 - Backend: every action — suggestion or manual simulation — carries
-  `loading_evolution` (`compute_loading_evolution`, over the lines of the max
-  loading), saved and restored with the session. At rest the card is
+  `loading_evolution` (`compute_loading_evolution`: the rise / drop over the
+  lines of the max loading, and every N-1 overload of step 1 — step 2 keeps
+  the whole list as `lines_overloaded_names_all`), saved and restored with
+  the session. At rest the card is
   unchanged.
 - Details: [`docs/features/action-card.md`](docs/features/action-card.md)
   § "Layout", item 4.

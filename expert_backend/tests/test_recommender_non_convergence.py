@@ -79,7 +79,11 @@ class TestRecommenderNonConvergence:
         obs_n1.name_line, obs_n1.rho = names, [1.3, 0.6, 0.9]
         obs_after = self.MockObs()
         obs_after.name_line, obs_after.rho = names, [0.7, 0.95, 0.1]
-        self.service._analysis_context = {"obs_simu_defaut": obs_n1, "lines_we_care_about": names}
+        self.service._analysis_context = {
+            "obs_simu_defaut": obs_n1, "lines_we_care_about": names,
+            # Step 2 kept OVL only; NO_LIMIT, deselected, is a constraint all the same.
+            "lines_overloaded_names": ["OVL"], "lines_overloaded_names_all": ["OVL", "NO_LIMIT"],
+        }
         prioritized = {"action_1": {
             "observation": obs_after, "description_unitaire": "Test Action",
             "rho_before": [1.3], "rho_after": [0.7], "max_rho": 0.95, "max_rho_line": "UP",
@@ -90,6 +94,7 @@ class TestRecommenderNonConvergence:
         assert evolution["most_increased"]["line"] == "UP"
         # NO_LIMIT falls 0.9 → 0.1 but has no permanent limit: not monitored.
         assert evolution["most_decreased"] == {"line": "OVL", "rho_before": pytest.approx(1.3), "rho_after": pytest.approx(0.7)}
+        assert [c["line"] for c in evolution["constraints"]] == ["OVL", "NO_LIMIT"]
 
     def test_enrich_actions_without_a_step1_observation_has_no_loading_evolution(self):
         self.service._analysis_context = None

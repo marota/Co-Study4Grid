@@ -17,26 +17,62 @@ describe('loadingEvolutionView', () => {
 
     it('reads the N-1 loading of the contingency overloads and of the backend figures', () => {
         const view = loadingEvolutionView(
-            { rho_before: [1.18, 1.02], max_rho_line: 'MAX', loading_evolution: evolution }, ['OVL_1', 'OVL_2']);
+            { rho_before: [1.18, 1.02], rho_after: [0.95, 0.9], max_rho_line: 'MAX', loading_evolution: evolution }, ['OVL_1', 'OVL_2']);
         expect(view.before('OVL_1')).toBe(1.18);
         expect(view.before('OVL_2')).toBe(1.02);
         expect(view.before('MAX')).toBe(0.852);
         expect(view.before('UP')).toBe(0.7);
         expect(view.before('DOWN')).toBe(0.9);
         expect(view.before('ELSEWHERE')).toBeNull();
+        const withAfter = loadingEvolutionView({
+            rho_before: [], rho_after: [], max_rho_line: 'MAX',
+            loading_evolution: { ...evolution, overloads_after: [{ line: 'NEW', rho_before: 0.88, rho_after: 1.05 }] },
+        }, []);
+        expect(withAfter.before('NEW')).toBe(0.88);
         expect(view.rise).toEqual(evolution.most_increased);
         expect(view.drop).toEqual(evolution.most_decreased);
     });
 
     it('names the contingency overload that was the most loaded in N-1', () => {
-        const view = loadingEvolutionView(
-            { rho_before: [1.02, null as unknown as number, 1.18], max_rho_line: 'X', loading_evolution: null }, ['A', 'B', 'C']);
+        const view = loadingEvolutionView({
+            rho_before: [1.02, null as unknown as number, 1.18], rho_after: [0.9, 0.8, 0.95],
+            max_rho_line: 'X', loading_evolution: null,
+        }, ['A', 'B', 'C']);
         expect(view.worstOverload).toBe('C');
-        expect(loadingEvolutionView({ rho_before: null, max_rho_line: 'X' }, []).worstOverload).toBeNull();
+        expect(loadingEvolutionView({ rho_before: null, rho_after: null, max_rho_line: 'X' }, []).worstOverload).toBeNull();
+    });
+
+    it('gives every constraint of the contingency, those left out of the analysis too, most loaded first', () => {
+        // The analysis kept OVL_A only (rho_before / rho_after); the backend
+        // gives the deselected OVL_B as well.
+        const view = loadingEvolutionView({
+            rho_before: [1.02], rho_after: [0.9], max_rho_line: 'MAX',
+            loading_evolution: {
+                ...evolution,
+                constraints: [
+                    { line: 'OVL_A', rho_before: 1.02, rho_after: 0.9 },
+                    { line: 'OVL_B', rho_before: 1.15, rho_after: 1.01 },
+                ],
+            },
+        }, ['OVL_A']);
+        expect(view.constraints).toEqual([
+            { line: 'OVL_B', before: 1.15, after: 1.01 },
+            { line: 'OVL_A', before: 1.02, after: 0.9 },
+        ]);
+        expect(view.worstOverload).toBe('OVL_B');
+        expect(view.before('OVL_B')).toBe(1.15);
+    });
+
+    it('without the backend\'s constraints: the analysed overloads, from rho_before / rho_after', () => {
+        const view = loadingEvolutionView(
+            { rho_before: [1.02, 1.15], rho_after: [0.9, null as unknown as number], max_rho_line: 'X', loading_evolution: evolution },
+            ['OVL_A', 'OVL_B']);
+        // OVL_B has no loading after the action: no row.
+        expect(view.constraints).toEqual([{ line: 'OVL_A', before: 1.02, after: 0.9 }]);
     });
 
     it('a session saved before loading_evolution: the overloads alone, no rise nor drop', () => {
-        const view = loadingEvolutionView({ rho_before: [1.05], max_rho_line: 'LINE_A' }, ['LINE_A']);
+        const view = loadingEvolutionView({ rho_before: [1.05], rho_after: [0.85], max_rho_line: 'LINE_A' }, ['LINE_A']);
         expect(view.before('LINE_A')).toBe(1.05);
         expect(view.rise).toBeNull();
         expect(view.drop).toBeNull();
@@ -44,7 +80,7 @@ describe('loadingEvolutionView', () => {
 
     it('the contingency\'s own figure wins over the backend\'s for an overload', () => {
         const view = loadingEvolutionView({
-            rho_before: [1.05], max_rho_line: 'LINE_A',
+            rho_before: [1.05], rho_after: [0.9], max_rho_line: 'LINE_A',
             loading_evolution: { ...evolution, max_line: { line: 'LINE_A', rho_before: 1.049, rho_after: 0.9 } },
         }, ['LINE_A']);
         expect(view.before('LINE_A')).toBe(1.05);

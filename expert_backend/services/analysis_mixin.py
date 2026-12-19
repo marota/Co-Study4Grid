@@ -243,6 +243,7 @@ class AnalysisMixin(_Base):
         monitoring_factor = getattr(config, "MONITORING_FACTOR_THERMAL_LIMITS", 0.95)
         obs_n1 = self._obs_n1_from_context()
         monitored = monitored_line_names(obs_n1, self._get_monitoring_parameters)
+        constraints = (self._analysis_context or {}).get("lines_overloaded_names_all") or lines_overloaded_names
         enriched_actions = {}
         for action_id, action_data in prioritized_actions_dict.items():
             rho_before_raw = action_data.get("rho_before")
@@ -280,7 +281,8 @@ class AnalysisMixin(_Base):
                 "lines_overloaded_after_rho": sanitize_for_json(compute_lines_overloaded_after_rho(
                     lines_overloaded_after, action_data.get("observation"), monitoring_factor)),
                 "loading_evolution": sanitize_for_json(compute_loading_evolution(
-                    obs_n1, action_data.get("observation"), max_rho_line, monitoring_factor, monitored)),
+                    obs_n1, action_data.get("observation"), max_rho_line, monitoring_factor, monitored,
+                    constraints=constraints, overloaded_after=lines_overloaded_after)),
             }
 
             action_obj = action_data.get("action")
@@ -948,6 +950,8 @@ class AnalysisMixin(_Base):
         stays aligned with the operator's selection.
         """
         all_names = context["lines_overloaded_names"]
+        # Every N-1 overload, the deselected too: the action cards' constraints.
+        context.setdefault("lines_overloaded_names_all", list(all_names))
         selected_indices = [i for i, name in enumerate(all_names) if name in selected]
 
         original_ids = context["lines_overloaded_ids"]

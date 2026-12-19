@@ -656,13 +656,15 @@ def compute_action_metrics(
     branches_with_limits: Any,
     monitoring_factor: float,
     worsening_threshold: float,
+    constraint_names: list[str] | None = None,
 ) -> dict[str, Any]:
     """Post-process a single-action simulation result into a scalar summary.
 
     Returns a dict with: ``rho_before``, ``rho_after``, ``max_rho``,
     ``max_rho_line``, ``is_rho_reduction``, ``is_islanded``,
     ``n_components_after``, ``disconnected_mw``, ``lines_overloaded_after``,
-    ``persistent_n_overloads``, ``switched_branches``, ``loading_evolution``.
+    ``persistent_n_overloads``, ``switched_branches``, ``loading_evolution``
+    (with the loading of each of ``constraint_names``, the N-1 overloads).
     Handles the non-convergence case by zeroing action-side fields.
     """
     mf = float(monitoring_factor)
@@ -738,13 +740,15 @@ def compute_action_metrics(
         # obs.rho is mf-scaled — see ``build_care_mask`` docstring — so
         # the "overloaded" boundary on ``monitored_rho`` is 1.0, not mf.
         overload_mask = monitored_rho >= 1.0
-        result["lines_overloaded_after"] = monitored_names[overload_mask].tolist()
+        overloaded_after: list[str] = monitored_names[overload_mask].tolist()
+        result["lines_overloaded_after"] = overloaded_after
         if len(monitored_rho) > 0:
             result["max_rho"] = float(np.max(monitored_rho)) * mf
             result["max_rho_line"] = monitored_names[int(np.argmax(monitored_rho))]
         # The card's N-1 → after figures, over the lines of the max loading.
         result["loading_evolution"] = compute_loading_evolution(
-            obs_simu_defaut, obs_simu_action, str(result["max_rho_line"]), mf, monitored=monitored_names.tolist())
+            obs_simu_defaut, obs_simu_action, str(result["max_rho_line"]), mf, monitored=monitored_names.tolist(),
+            constraints=constraint_names, overloaded_after=overloaded_after)
     except Exception as e:
         logger.warning("compute_action_metrics: max_rho / overload calc failed: %s", e)
 

@@ -311,6 +311,7 @@ class SimulationMixin(_Base):
             branches_with_limits,
             monitoring_factor,
             worsening_threshold,
+            constraint_names=ctx.get("lines_overloaded_names_all") or lines_overloaded_names,
         )
         non_convergence = normalise_non_convergence(info_action.get("exception"))
 

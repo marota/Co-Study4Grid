@@ -240,11 +240,15 @@ describe('ActionCard', () => {
             expect(marker.compareDocumentPosition(change) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         };
 
-        it('shows the contingency\'s overload that was the most loaded, before → after, marked in front', () => {
+        it('shows the contingency\'s overload that was the most loaded, before → after, said on hover', () => {
             render(<ActionCard {...defaultProps} details={evolved} linesOverloaded={contingency} isViewing={true} />);
             expect(screen.getByTestId('action-card-act_1-change-OVL_1')).toHaveTextContent('118.0%→95.0%');
             expect(screen.getByTestId('action-card-act_1-change-OVL_2')).toHaveTextContent('102.0%→90.0%');
-            expectMarkerBefore('action-card-act_1-was-most', 'action-card-act_1-change-OVL_1', /^Was the most loaded/);
+            // No pictogram of its own (the overloads' one leads the rows): told on hover.
+            expect(screen.queryByTestId('action-card-act_1-was-most')).not.toBeInTheDocument();
+            expect(screen.getByTestId('action-card-act_1-change-OVL_1')).toHaveAttribute('title',
+                'OVL_1: 118.0% before this action (N-1) → 95.0% after it (-23.0 pts) — the most loaded of the lines the contingency overloads before this action');
+            expect(screen.getByTestId('action-card-act_1-change-OVL_2').getAttribute('title')).not.toMatch(/the most loaded/);
             expect(screen.getByTestId('action-card-act_1-loading')).not.toHaveTextContent(/was the most loaded/i);
         });
 
@@ -270,16 +274,76 @@ describe('ActionCard', () => {
             expect(screen.queryByTestId('action-card-act_1-drop')).not.toBeInTheDocument();
             expectMarkerBefore('action-card-act_1-rise-mark', 'action-card-act_1-change-MAX', /^Largest rise/);
             expectMarkerBefore('action-card-act_1-drop-mark', 'action-card-act_1-change-OVL_1', /^Largest drop/);
-            expectMarkerBefore('action-card-act_1-was-most', 'action-card-act_1-change-OVL_1', /^Was the most loaded/);
         });
 
-        it('when the overload is still the most loaded: one row, before → after, the crown in front', () => {
+        it('when the overload is still the most loaded: one row, before → after, the overloads\' pictogram in front', () => {
             render(<ActionCard {...defaultProps} isViewing={true} />);
             expect(screen.getByTestId('action-card-act_1-change-LINE_A')).toHaveTextContent('105.0%→85.0%');
             expectMarkerBefore('action-card-act_1-still-max', 'action-card-act_1-change-LINE_A',
                 /^The line the contingency overloads is still the most loaded .* already the most loaded before it/);
             expect(screen.queryByTestId('action-card-act_1-was-most')).not.toBeInTheDocument();
             expect(screen.queryByTestId('action-card-act_1-after')).not.toBeInTheDocument();
+        });
+
+        it('shows every constraint the contingency had, those left out of the analysis too, most loaded first', () => {
+            // The analysis kept OVL_1 and OVL_2; OVL_3 was deselected — the backend still gives it.
+            render(<ActionCard {...defaultProps} linesOverloaded={contingency} isViewing={true}
+                details={{ ...evolved, loading_evolution: {
+                    ...evolved.loading_evolution!,
+                    constraints: [
+                        { line: 'OVL_1', rho_before: 1.18, rho_after: 0.95 },
+                        { line: 'OVL_2', rho_before: 1.02, rho_after: 0.9 },
+                        { line: 'OVL_3', rho_before: 1.25, rho_after: 1.04 },
+                    ],
+                } }} />);
+            const after = screen.getByTestId('action-card-act_1-after');
+            expect(after).toHaveTextContent(/^125\.0%→104\.0%OVL_3118\.0%→95\.0%OVL_1102\.0%→90\.0%OVL_2$/);
+            expect(screen.getByTestId('action-card-act_1-change-OVL_3').getAttribute('title'))
+                .toMatch(/the most loaded of the lines the contingency overloads/);
+        });
+
+        // The contingency overloaded OVL; the action clears it but overloads NEW_1
+        // (now the most loaded) and NEW_2. PRE was already overloaded in N.
+        const newlyOverloaded: ActionDetail = {
+            ...baseDetails,
+            rho_before: [1.1], rho_after: [0.9],
+            max_rho: 1.216, max_rho_line: 'NEW_1', is_rho_reduction: false,
+            lines_overloaded_after: ['NEW_1', 'NEW_2', 'PRE'],
+            lines_overloaded_after_rho: [1.216, 1.055, 1.3],
+            persistent_n_overloads: ['PRE'],
+            loading_evolution: {
+                max_line: { line: 'NEW_1', rho_before: 0.95, rho_after: 1.216 },
+                most_increased: null, most_decreased: null,
+                constraints: [{ line: 'OVL', rho_before: 1.1, rho_after: 0.9 }],
+                overloads_after: [
+                    { line: 'NEW_1', rho_before: 0.95, rho_after: 1.216 },
+                    { line: 'NEW_2', rho_before: 0.88, rho_after: 1.055 },
+                    { line: 'PRE', rho_before: 1.3, rho_after: 1.3 },
+                ],
+            },
+        };
+
+        it('lists the new constraints the action creates under the most loaded line, before → after', () => {
+            render(<ActionCard {...defaultProps} details={newlyOverloaded} linesOverloaded={['OVL']} isViewing={true} />);
+            const fresh = screen.getByTestId('action-card-act_1-new-constraints');
+            // NEW_1 is the max row already, PRE was overloaded in N, OVL is a prior constraint.
+            expect(fresh).toHaveTextContent(/^88\.0%→105\.5%NEW_2$/);
+            expect(within(fresh).getAllByRole('img')[0].getAttribute('title')).toMatch(/^New constraints/);
+            expect(screen.getByTestId('action-card-act_1-change-NEW_1')).toHaveTextContent('95.0%→121.6%');
+            expect(screen.getByTestId('action-card-act_1-after')).toHaveTextContent(/^110\.0%→90\.0%OVL$/);
+            // The group follows the max row, before the prior constraints.
+            expect(fresh.compareDocumentPosition(screen.getByTestId('action-card-act_1-after')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        });
+
+        it('keeps the most loaded line alone when the action creates no new constraint', () => {
+            render(<ActionCard {...defaultProps} details={evolved} linesOverloaded={contingency} isViewing={true} />);
+            expect(screen.queryByTestId('action-card-act_1-new-constraints')).not.toBeInTheDocument();
+        });
+
+        it('leaves the new constraints to the count pill on the card at rest', () => {
+            render(<ActionCard {...defaultProps} details={newlyOverloaded} linesOverloaded={['OVL']} />);
+            expect(screen.queryByTestId('action-card-act_1-new-constraints')).not.toBeInTheDocument();
+            expect(screen.getByTestId('action-card-act_1-overload-count')).toHaveTextContent('3');
         });
 
         it('a session saved before loading_evolution: the rate alone where the N-1 loading is unknown', () => {

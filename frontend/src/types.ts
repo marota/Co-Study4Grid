@@ -94,15 +94,8 @@ export interface RedispatchDetail {
     max_lower_mw?: number | null;
 }
 
-/**
- * One line's loading in the N-1 state and after the action, on `max_rho`'s
- * scale (per-unit); `null` where unknown.
- */
-export interface LoadingChange {
-    line: string;
-    rho_before: number | null;
-    rho_after: number | null;
-}
+/** A line's loading in N-1 and after the action, on `max_rho`'s scale; `null` where unknown. */
+export interface LoadingChange { line: string; rho_before: number | null; rho_after: number | null }
 
 /** See {@link ActionDetail.loading_evolution}. */
 export interface LoadingEvolution {
@@ -112,6 +105,10 @@ export interface LoadingEvolution {
     most_increased: LoadingChange | null;
     /** The largest drop among the monitored lines at or above 80 % in N-1, still in service after. */
     most_decreased: LoadingChange | null;
+    /** Every N-1 overload, those left out of the analysis too (absent: read `rho_before` / `rho_after`). */
+    constraints?: LoadingChange[];
+    /** Each line of `lines_overloaded_after`, with its N-1 loading too: the new constraints. */
+    overloads_after?: LoadingChange[];
 }
 
 export interface ActionDetail {
@@ -156,12 +153,8 @@ export interface ActionDetail {
      * current, not a residual overload. Backend: ``half_open_branch_reactive_from_obs``.
      */
     half_open_overloads?: Record<string, number>;
-    /**
-     * How the action moved the line loadings, from the N-1 state to after it
-     * (backend ``compute_loading_evolution``) — the viewing action card's
-     * before → after figures. Absent from actions saved before it existed and
-     * `null` when the observations could not be read.
-     */
+    /** The loadings N-1 → after the action (backend ``compute_loading_evolution``): the viewing
+     *  card's figures. Absent from older actions, `null` when the observations were unreadable. */
     loading_evolution?: LoadingEvolution | null;
     /**
      * The branches (lines, 2-winding transformers) the action connected or
@@ -906,12 +899,7 @@ export interface SavedActionEntry {
      * current, not a residual overload. Backend: ``half_open_branch_reactive_from_obs``.
      */
     half_open_overloads?: Record<string, number>;
-    /**
-     * How the action moved the line loadings, from the N-1 state to after it
-     * (backend ``compute_loading_evolution``) — the viewing action card's
-     * before → after figures. Absent from actions saved before it existed and
-     * `null` when the observations could not be read.
-     */
+    /** See {@link ActionDetail.loading_evolution}. */
     loading_evolution?: LoadingEvolution | null;
     /**
      * The branches (lines, 2-winding transformers) the action connected or
