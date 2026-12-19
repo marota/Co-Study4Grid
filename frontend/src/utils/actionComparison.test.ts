@@ -36,6 +36,21 @@ describe('residualOverload', () => {
         expect(residualOverload(detail({ rho_after: [0.5, 0.9] }), ['L_A'])).toEqual({ line: 'line 1', rho: 0.9, rhoBefore: null });
     });
 
+    it('reads every constraint the backend gives, those left out of the analysis too', () => {
+        // The analysis kept L_A; L_B, deselected, is still the most loaded after the action.
+        const o = residualOverload(detail({
+            rho_before: [1.3], rho_after: [0.82],
+            loading_evolution: {
+                max_line: null, most_increased: null, most_decreased: null,
+                constraints: [
+                    { line: 'L_A', rho_before: 1.3, rho_after: 0.82 },
+                    { line: 'L_B', rho_before: 1.1, rho_after: 0.97 },
+                ],
+            },
+        }), ['L_A']);
+        expect(o).toEqual({ line: 'L_B', rho: 0.97, rhoBefore: 1.1 });
+    });
+
     it('skips missing / non-finite figures and gives null without any', () => {
         const after = [null, Number.NaN, 0.7] as unknown as number[];
         expect(residualOverload(detail({ rho_after: after }), ['L_A', 'L_B', 'L_C'])?.line).toBe('L_C');
@@ -50,7 +65,7 @@ describe('buildComparisonRows', () => {
             { id: 'a', status: 'selected', details: detail({ rho_after: [0.9], max_rho: 1.02, max_rho_line: 'L_X' }) },
             { id: 'b', status: 'rejected', details: detail({ rho_after: [0.6], max_rho: 0.6, max_rho_line: '' }) },
             { id: 'c', status: 'suggested', details: detail({ non_convergence: 'diverged' }) },
-        ], ['L_A']);
+        ], ['L_A'], 0.95);
         expect(rows.map(r => [r.id, r.status, r.overload?.line ?? null, r.max, r.isFault])).toEqual([
             ['a', 'selected', 'L_A', { line: 'L_X', rho: 1.02 }, false],
             ['b', 'rejected', 'L_A', { line: null, rho: 0.6 }, false],
@@ -58,11 +73,20 @@ describe('buildComparisonRows', () => {
         ]);
     });
 
+    it('gives each action its constraints resolved and its lines still overloaded', () => {
+        const [row] = buildComparisonRows([
+            { id: 'a', status: 'selected', details: detail({ rho_before: [1.3, 1.1], rho_after: [0.82, 0.97], max_rho: 1.04, max_rho_line: 'L_X' }) },
+        ], ['L_A', 'L_B'], 0.95);
+        expect(row.priors).toMatchObject({ resolved: 1, total: 2, shown: { line: 'L_B', after: 0.97 } });
+        expect(row.priors.others.map(o => o.line)).toEqual(['L_A']);
+        expect(row.overloadsLeft.map(o => o.line)).toEqual(['L_X', 'L_B']);
+    });
+
     it('counts an islanding as a fault and drops an entry without details', () => {
         const rows = buildComparisonRows([
             { id: 'i', status: 'suggested', details: detail({ is_islanded: true, max_rho: 0.4, max_rho_line: 'L_A' }) },
             { id: 'x', status: 'suggested', details: undefined as unknown as ActionDetail },
-        ], ['L_A']);
+        ], ['L_A'], 0.95);
         expect(rows).toHaveLength(1);
         expect(rows[0].isFault).toBe(true);
     });

@@ -240,16 +240,20 @@ describe('ActionCard', () => {
             expect(marker.compareDocumentPosition(change) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         };
 
-        it('shows the contingency\'s overload that was the most loaded, before → after, said on hover', () => {
+        it('puts forward only the constraint still the most loaded, the others on the resolved pill\'s hover', () => {
             render(<ActionCard {...defaultProps} details={evolved} linesOverloaded={contingency} isViewing={true} />);
-            expect(screen.getByTestId('action-card-act_1-change-OVL_1')).toHaveTextContent('118.0%→95.0%');
-            expect(screen.getByTestId('action-card-act_1-change-OVL_2')).toHaveTextContent('102.0%→90.0%');
-            // No pictogram of its own (the overloads' one leads the rows): told on hover.
+            const after = screen.getByTestId('action-card-act_1-after');
+            expect(after).toHaveTextContent(/^118\.0%→95\.0%OVL_1✓? ?2\/2$/);
+            expect(screen.queryByTestId('action-card-act_1-change-OVL_2')).not.toBeInTheDocument();
             expect(screen.queryByTestId('action-card-act_1-was-most')).not.toBeInTheDocument();
-            expect(screen.getByTestId('action-card-act_1-change-OVL_1')).toHaveAttribute('title',
-                'OVL_1: 118.0% before this action (N-1) → 95.0% after it (-23.0 pts) — the most loaded of the lines the contingency overloads before this action');
-            expect(screen.getByTestId('action-card-act_1-change-OVL_2').getAttribute('title')).not.toMatch(/the most loaded/);
-            expect(screen.getByTestId('action-card-act_1-loading')).not.toHaveTextContent(/was the most loaded/i);
+            // Both are at or below the 95 % monitoring factor after the action.
+            const pill = screen.getByTestId('action-card-act_1-resolved');
+            expect(after).toContainElement(pill);
+            expect(pill.getAttribute('title')!.split('\n')).toEqual([
+                '2 of the 2 constraints before this action resolved by it (95.0% or below after it)',
+                'Besides OVL_1, before (N-1) → after:',
+                '102.0% → 90.0%  OVL_2 — resolved',
+            ]);
         });
 
         it('gives the largest rise and the largest drop a row of their own', () => {
@@ -285,7 +289,7 @@ describe('ActionCard', () => {
             expect(screen.queryByTestId('action-card-act_1-after')).not.toBeInTheDocument();
         });
 
-        it('shows every constraint the contingency had, those left out of the analysis too, most loaded first', () => {
+        it('reads every constraint the contingency had, those left out of the analysis too', () => {
             // The analysis kept OVL_1 and OVL_2; OVL_3 was deselected — the backend still gives it.
             render(<ActionCard {...defaultProps} linesOverloaded={contingency} isViewing={true}
                 details={{ ...evolved, loading_evolution: {
@@ -296,10 +300,18 @@ describe('ActionCard', () => {
                         { line: 'OVL_3', rho_before: 1.25, rho_after: 1.04 },
                     ],
                 } }} />);
+            // OVL_3, still overloaded after the action, is the one put forward.
             const after = screen.getByTestId('action-card-act_1-after');
-            expect(after).toHaveTextContent(/^125\.0%→104\.0%OVL_3118\.0%→95\.0%OVL_1102\.0%→90\.0%OVL_2$/);
+            expect(after).toHaveTextContent(/^125\.0%→104\.0%OVL_3/);
             expect(screen.getByTestId('action-card-act_1-change-OVL_3').getAttribute('title'))
                 .toMatch(/the most loaded of the lines the contingency overloads/);
+            const pill = screen.getByTestId('action-card-act_1-resolved');
+            expect(pill).toHaveTextContent('2/3');
+            expect(pill.getAttribute('title')!.split('\n').slice(1)).toEqual([
+                'Besides OVL_3, before (N-1) → after:',
+                '118.0% → 95.0%  OVL_1 — resolved',
+                '102.0% → 90.0%  OVL_2 — resolved',
+            ]);
         });
 
         // The contingency overloaded OVL; the action clears it but overloads NEW_1
@@ -517,7 +529,7 @@ describe('ActionCard', () => {
         const after = screen.getByTestId('action-card-act_1-after');
         expect(screen.getByTestId('action-card-act_1-loading')).toContainElement(after);
         expect(after).toHaveTextContent(/85\.0%\s*LINE_A/);
-        expect(screen.getByTitle(/^Loading after this action of the lines the contingency overloads/)).toBeInTheDocument();
+        expect(screen.getByTitle(/^Of the lines the contingency overloads .* the one still the most loaded after this action/)).toBeInTheDocument();
         expect(screen.queryByText(/loading before/i)).not.toBeInTheDocument();
     });
 
@@ -544,13 +556,23 @@ describe('ActionCard', () => {
         expect(screen.getByTitle(/^Max loading/)).toHaveTextContent(/85\.0%\s*LINE_A/);
     });
 
-    it('keeps the other overloads when the most loaded line is one of them', () => {
+    it('when the most loaded line is one of the overloads, the others are on the resolved pill of its row', () => {
         const details: ActionDetail = { ...baseDetails, rho_after: [0.85, 0.6], max_rho: 0.85, max_rho_line: 'LINE_A' };
         render(<ActionCard {...defaultProps} details={details} linesOverloaded={['LINE_A', 'LINE_C']} isViewing={true} />);
-        const after = screen.getByTestId('action-card-act_1-after');
-        expect(after).toHaveTextContent(/60\.0%\s*LINE_C/);
-        expect(after).not.toHaveTextContent('LINE_A');
+        expect(screen.queryByTestId('action-card-act_1-after')).not.toBeInTheDocument();
         expect(screen.getByTestId('action-card-act_1-still-max')).toBeInTheDocument();
+        const pill = screen.getByTestId('action-card-act_1-resolved');
+        expect(pill).toHaveTextContent('2/2');
+        expect(pill.getAttribute('title')!.endsWith('— → 60.0%  LINE_C — resolved')).toBe(true);
+        expect(screen.getByTestId('action-card-act_1-loading')).not.toHaveTextContent('LINE_C');
+    });
+
+    it('shows no resolved pill for a single constraint, nor at rest', () => {
+        render(<ActionCard {...defaultProps} isViewing={true} />);
+        expect(screen.queryByTestId('action-card-act_1-resolved')).not.toBeInTheDocument();
+        const details: ActionDetail = { ...baseDetails, rho_after: [0.85, 0.6], max_rho: 0.85, max_rho_line: 'LINE_A' };
+        render(<ActionCard {...defaultProps} id="act_2" details={details} linesOverloaded={['LINE_A', 'LINE_C']} />);
+        expect(screen.queryByTestId('action-card-act_2-resolved')).not.toBeInTheDocument();
     });
 
     it('mentions nothing on a card at rest', () => {

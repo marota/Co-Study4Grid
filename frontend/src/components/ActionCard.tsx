@@ -13,11 +13,12 @@ import { clampRedispatchDelta, redispatchTotal } from '../utils/injectionActions
 import { ACTION_TYPE_LABELS, OVERFLOW_ANALYSIS_ORIGIN, classifyActionTypes, type ActionTypeKind } from '../utils/actionTypes';
 import { collectActionTargets, groupTitleTargets, humanizeIds, type ActionLocation, type ActionTarget } from '../utils/actionLabels';
 import { overloadsAfterAction, overloadsTooltip } from '../utils/overloadsAfter';
-import { LOADING_EVOLUTION_THRESHOLD, formatLoading, loadingChangeTooltip, loadingEvolutionView } from '../utils/loadingEvolution';
+import { LOADING_EVOLUTION_THRESHOLD, formatLoading, loadingChangeTooltip, loadingEvolutionView, priorConstraints } from '../utils/loadingEvolution';
 import { SeverityIcon, type SeverityKind } from './SeverityIcon';
 import { ActionTypeIcon } from './ActionTypeIcon';
 import { Glyph, type GlyphKind } from './Glyph';
 import CopyIdButton from './CopyIdButton';
+import ResolvedConstraintsPill from './ResolvedConstraintsPill';
 
 interface ActionCardProps {
     id: string;
@@ -74,7 +75,7 @@ const TIPS = {
     stillMax: 'The line the contingency overloads is still the most loaded line after this action',
     stillMaxWasMost: 'The line the contingency overloads is still the most loaded line after this action — it was already the most loaded before it (N-1 state)',
     newConstraints: 'New constraints — the lines this action overloads that the contingency did not: their loading before (N-1) → after it',
-    after: 'Loading after this action of the lines the contingency overloads — all of them, those left out of the analysis too: before (N-1) → after',
+    after: 'Of the lines the contingency overloads — those left out of the analysis too — the one still the most loaded after this action: its loading before (N-1) → after',
     halfOpen: 'Line open at one end — this loading is the line\'s capacitive charging current (reactive power, the MVAr shown), not real power flow. The line carries no active power (the diagrams show 0).',
     location: 'Where the action acts',
     tapStart: 'Tap start — the phase shifter\'s tap before the action (N state)',
@@ -270,16 +271,21 @@ const ActionCard: React.FC<ActionCardProps> = ({
 
     // The viewing card's N-1 → after figures (utils/loadingEvolution).
     const evolution = loadingEvolutionView(details, linesOverloaded);
-    // Every constraint of the contingency — those left out of the analysis
-    // too — after the action, less the one the max-loading row already gives:
-    // when the most loaded line is still the overloaded one, a second row
-    // would only repeat it.
-    const overloadsAfter = evolution.constraints.map(c => ({ rho: c.after, line: c.line }));
-    const isMaxRow = (o: { rho: number; line: string }) =>
+    // Of the contingency's constraints — those left out of the analysis too —
+    // the card puts forward the one still the most loaded after the action:
+    // on the max-loading row when it is the most loaded line (a second row
+    // would only repeat it), else on a row of its own. How many the action
+    // resolves is a pill; the others, before → after, are on its hover.
+    const priors = priorConstraints(details, linesOverloaded, monitoringFactor);
+    const isMaxRow = (o: { after: number; line: string }) =>
         details.max_rho != null && o.line === details.max_rho_line
-        && (o.rho * 100).toFixed(1) === (details.max_rho * 100).toFixed(1);
-    const maxIsOverload = overloadsAfter.some(isMaxRow);
-    const otherOverloads = overloadsAfter.filter(o => !isMaxRow(o));
+        && (o.after * 100).toFixed(1) === (details.max_rho * 100).toFixed(1);
+    const maxIsOverload = evolution.constraints.some(isMaxRow);
+    const shownConstraint = priors.shown && !isMaxRow(priors.shown) ? priors.shown : null;
+    const resolvedPill = isViewing && priors.total > 1 && (
+        <ResolvedConstraintsPill priors={priors} monitoringFactor={monitoringFactor} displayName={displayName}
+            testId={`action-card-${id}-resolved`} />
+    );
     // How many lines are still overloaded after the action — said at rest too,
     // where the card gives only the most loaded one; the lines and their
     // loading are on hover.
@@ -287,16 +293,16 @@ const ActionCard: React.FC<ActionCardProps> = ({
     const stillOverloadedTip = stillOverloaded.length > 1 ? overloadsTooltip(stillOverloaded, displayName) : '';
     // On the viewing card, under the most loaded line: the other lines the
     // action overloads that were no constraint before it (nor in N).
-    const priorConstraints = new Set([...linesOverloaded, ...evolution.constraints.map(c => c.line)]);
+    const priorLines = new Set([...linesOverloaded, ...evolution.constraints.map(c => c.line)]);
     const newConstraints = stillOverloaded.filter((o): o is typeof o & { rho: number } =>
-        o.rho != null && !o.preExisting && o.line !== details.max_rho_line && !priorConstraints.has(o.line));
+        o.rho != null && !o.preExisting && o.line !== details.max_rho_line && !priorLines.has(o.line));
 
     // Each row of the viewing card reads ``before → after``; the largest rise
     // and the largest drop are marked by a pictogram in front of their row's
     // figure — its meaning on hover — or get a row of their own when no row
     // shows their line.
     const before = (line: string) => (isViewing ? evolution.before(line) : null);
-    const shownLines = new Set([details.max_rho_line, ...otherOverloads.map(o => o.line), ...newConstraints.map(o => o.line)].filter(Boolean));
+    const shownLines = new Set([details.max_rho_line, shownConstraint?.line, ...newConstraints.map(o => o.line)].filter(Boolean));
     const ownRows = ([['rise', evolution.rise], ['drop', evolution.drop]] as const)
         .filter((r): r is readonly ['rise' | 'drop', LoadingChange & { rho_after: number }] =>
             r[1] != null && r[1].rho_after != null && !shownLines.has(r[1].line));
@@ -510,6 +516,7 @@ const ActionCard: React.FC<ActionCardProps> = ({
                                 {stillOverloaded.length}
                             </span>
                         )}
+                        {!shownConstraint && resolvedPill}
                     </div>
                     {isViewing && newConstraints.length > 0 && (
                         <div data-testid={`action-card-${id}-new-constraints`} style={{ display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
@@ -527,21 +534,23 @@ const ActionCard: React.FC<ActionCardProps> = ({
                             </div>
                         </div>
                     )}
-                    {isViewing && (overloadsAfter.length === 0 || otherOverloads.length > 0) && (
+                    {isViewing && (priors.total === 0 || shownConstraint) && (
                         <div data-testid={`action-card-${id}-after`} style={{ display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
                             <span title={TIPS.after} aria-label={TIPS.after} role="img"
                                 style={{ display: 'inline-flex', color: colors.textSecondary, marginTop: '2px' }}>
                                 <Glyph kind="after" />
                             </span>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                                {overloadsAfter.length === 0
-                                    ? '—'
-                                    : otherOverloads.map(o => (
-                                        <span key={o.line} style={figureRowStyle}>
-                                            {evolutionMarkers(o.line)}
-                                            {loadingFigure(o.rho, o.line, severityColors[severityOf(o.rho)].border, true, before(o.line))}
+                                {shownConstraint
+                                    ? (
+                                        <span style={figureRowStyle}>
+                                            {evolutionMarkers(shownConstraint.line)}
+                                            {loadingFigure(shownConstraint.after, shownConstraint.line,
+                                                severityColors[severityOf(shownConstraint.after)].border, true, before(shownConstraint.line))}
+                                            {resolvedPill}
                                         </span>
-                                    ))}
+                                    )
+                                    : '—'}
                             </div>
                         </div>
                     )}

@@ -8,12 +8,14 @@
 /**
  * The rows of the Compare Actions table: for each action the feed lists,
  * the line the contingency overloaded that is still the most loaded after
- * it, and the most loaded line of the network after it — the two figures
- * an action card gives (see docs/features/action-card.md § "Compare
- * Actions").
+ * it, how many of those it resolves, the most loaded line of the network
+ * after it and how many lines stay overloaded — the figures an action card
+ * gives (see docs/features/action-card.md § "Compare Actions").
  */
 
 import type { ActionDetail } from '../types';
+import { priorConstraints, type PriorConstraints } from './loadingEvolution';
+import { overloadsAfterAction, type OverloadAfter } from './overloadsAfter';
 
 /** Where the action sits in the feed. */
 export type ComparisonStatus = 'selected' | 'suggested' | 'rejected';
@@ -34,6 +36,11 @@ export interface ComparisonRow {
     /** The highest line loading in the network after the action (`max_rho`);
      *  `line` is `null` when the backend names none. */
     max: { line: string | null; rho: number } | null;
+    /** The contingency's constraints after the action: how many it resolves,
+     *  the others than `overload` (the card's resolved pill). */
+    priors: PriorConstraints;
+    /** The lines still overloaded after the action (the card's count pill). */
+    overloadsLeft: OverloadAfter[];
     /** A load-flow failure or an islanding: its figures do not compare. */
     isFault: boolean;
 }
@@ -42,15 +49,21 @@ const isFigure = (rho: number | null | undefined): rho is number =>
     typeof rho === 'number' && Number.isFinite(rho);
 
 /**
- * The contingency's overloaded line still the most loaded after the action.
- * `rho_after` / `rho_before` are aligned with `linesOverloaded`, as the
- * action card reads them.
+ * The contingency's overloaded line still the most loaded after the action —
+ * of every constraint the backend gives (`loading_evolution.constraints`, the
+ * ones left out of the analysis too), else of `rho_after` / `rho_before`,
+ * aligned with `linesOverloaded`, as the action card reads them.
  */
 export const residualOverload = (
-    details: Pick<ActionDetail, 'rho_after' | 'rho_before'>,
+    details: Pick<ActionDetail, 'rho_after' | 'rho_before' | 'loading_evolution'>,
     linesOverloaded: readonly string[],
 ): ComparisonRow['overload'] => {
     let best: ComparisonRow['overload'] = null;
+    for (const c of details.loading_evolution?.constraints ?? []) {
+        if (!isFigure(c.rho_after) || (best && c.rho_after <= best.rho)) continue;
+        best = { line: c.line, rho: c.rho_after, rhoBefore: isFigure(c.rho_before) ? c.rho_before : null };
+    }
+    if (best) return best;
     const after = details.rho_after ?? [];
     for (let i = 0; i < after.length; i++) {
         const rho = after[i];
@@ -64,12 +77,15 @@ export const residualOverload = (
 export const buildComparisonRows = (
     entries: readonly { id: string; details: ActionDetail; status: ComparisonStatus }[],
     linesOverloaded: readonly string[],
+    monitoringFactor: number,
 ): ComparisonRow[] => entries.filter(e => e.details).map(({ id, details, status }) => ({
     id,
     details,
     status,
     overload: residualOverload(details, linesOverloaded),
     max: isFigure(details.max_rho) ? { line: details.max_rho_line || null, rho: details.max_rho } : null,
+    priors: priorConstraints(details, linesOverloaded, monitoringFactor),
+    overloadsLeft: overloadsAfterAction(details, linesOverloaded, monitoringFactor),
     isFault: !!(details.non_convergence || details.is_islanded),
 }));
 

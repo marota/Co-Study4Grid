@@ -287,14 +287,19 @@ frontend/
     │   │                               # hide on analysis lifecycle.
     │   ├── ActionComparisonModal.tsx # Compare Actions: the feed's cards in one
     │   │                           # table — the contingency's overload still the
-    │   │                           # most loaded + the max loading, with their
-    │   │                           # lines; sortable (utils/actionComparison.ts);
+    │   │                           # most loaded (+ how many it resolves) + the
+    │   │                           # max loading, with their lines, + the lines
+    │   │                           # left overloaded; sortable (utils/actionComparison.ts);
     │   │                           # a Decision column selects / rejects each
     │   │                           # action (the card's star / cross handlers);
     │   │                           # its footer reveals more suggestions (the
     │   │                           # feed's SuggestionRevealBar).
     │   │                           # Opened by Compare, right of the Remedial
     │   │                           # Actions title (docs/features/action-card.md)
+    │   ├── ResolvedConstraintsPill.tsx # `✓ 1/2`: how many of the contingency's
+    │   │                           # constraints an action resolves, the others
+    │   │                           # before → after on hover (card + Compare;
+    │   │                           # utils/loadingEvolution.priorConstraints)
     │   ├── CombinedActionsModal.tsx, ComputedPairsTable.tsx,
     │   ├── ExplorePairsTab.tsx        # Explore Pairs tab: editable MW
     │   │                           # setpoint for injection rows (LS,

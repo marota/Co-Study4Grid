@@ -11,6 +11,7 @@ import { interactionLogger } from '../utils/interactionLogger';
 import { useModalKeyboard } from '../hooks/useModalKeyboard';
 import { severityFromMaxRho } from '../utils/actionTypes';
 import { idTooltip } from '../utils/actionLabels';
+import { overloadsTooltip } from '../utils/overloadsAfter';
 import {
     DEFAULT_COMPARISON_SORT,
     sortComparisonRows,
@@ -20,6 +21,7 @@ import {
     type ComparisonStatus,
 } from '../utils/actionComparison';
 import ActionName from './ActionName';
+import ResolvedConstraintsPill from './ResolvedConstraintsPill';
 import { Glyph, type GlyphKind } from './Glyph';
 import SuggestionRevealBar, { type SuggestionRevealBarProps } from './SuggestionRevealBar';
 
@@ -45,7 +47,9 @@ interface ActionComparisonModalProps {
 
 /** What the two column groups give — their header's tooltip. */
 const TIPS = {
-    overload: 'Of the lines the contingency overloads, the one still the most loaded after the action: its loading and its name',
+    overload: 'Of the lines the contingency overloads — those left out of the analysis too — the one still the most loaded after the action: its loading and its name; how many of them the action resolves (the others on hover)',
+    resolved: 'How many of the lines the contingency overloads the action resolves (at or below the monitoring factor after it) — the others, before → after, on hover',
+    left: 'How many lines are still overloaded after the action — their list on hover',
     max: 'The highest line loading in the network after the action: its loading and its line',
     halfOpen: 'Line open at one end — this loading is its capacitive charging current (reactive power), not active power flow',
     decision: 'Select or reject each action here, as with the star and the cross of its card',
@@ -172,8 +176,8 @@ const ActionComparisonModal: React.FC<ActionComparisonModalProps> = ({
         );
     };
 
-    const groupHeader = (glyph: GlyphKind, label: string, tip: string) => (
-        <th colSpan={2} title={tip} style={{ ...WHOLE, textAlign: 'center', cursor: 'help' }}>
+    const groupHeader = (glyph: GlyphKind, label: string, tip: string, span = 2) => (
+        <th colSpan={span} title={tip} style={{ ...WHOLE, textAlign: 'center', cursor: 'help' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                 <Glyph kind={glyph} />{label}
             </span>
@@ -191,6 +195,22 @@ const ActionComparisonModal: React.FC<ActionComparisonModalProps> = ({
             )}
         </td>
     );
+
+    // How many lines stay overloaded — the card's count pill, at 1 too; the
+    // list on hover.
+    const overloadsLeftCell = (id: string, left: ComparisonRow['overloadsLeft']) => {
+        const tip = left.length ? overloadsTooltip(left, displayName) : 'No line overloaded after this action';
+        return (
+            <span data-testid={`compare-row-${id}-left`} title={tip} aria-label={tip} role="img"
+                style={{
+                    ...(left.length ? pillStyle(colors.dangerSoft, colors.dangerText) : pillStyle(colors.successSoft, colors.successText)),
+                    cursor: 'help', fontVariantNumeric: 'tabular-nums',
+                }}>
+                <Glyph kind={left.length ? 'warning' : 'check'} size={11} />
+                {left.length}
+            </span>
+        );
+    };
 
     const decisionButton = (decision: Decision, id: string, status: ComparisonStatus) => {
         const d = DECISION[decision];
@@ -252,13 +272,19 @@ const ActionComparisonModal: React.FC<ActionComparisonModalProps> = ({
                         <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
                             <tr>
                                 <th rowSpan={2}>Action</th>
-                                {groupHeader('after', 'Contingency overload', TIPS.overload)}
+                                {groupHeader('after', 'Contingency overload', TIPS.overload, 3)}
                                 {groupHeader('gauge', 'Max loading', TIPS.max)}
+                                <th rowSpan={2} title={TIPS.left} style={{ ...WHOLE, textAlign: 'center', cursor: 'help' }}>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                        <Glyph kind="warning" />Overloads left
+                                    </span>
+                                </th>
                                 <th rowSpan={2} title={TIPS.decision} style={{ ...WHOLE, textAlign: 'center', cursor: 'help' }}>Decision</th>
                             </tr>
                             <tr>
                                 {sortHeader('overload')}
                                 <th style={WHOLE}>Line</th>
+                                <th title={TIPS.resolved} style={{ ...WHOLE, cursor: 'help' }}>Resolved</th>
                                 {sortHeader('max')}
                                 <th style={WHOLE}>Line</th>
                             </tr>
@@ -266,11 +292,11 @@ const ActionComparisonModal: React.FC<ActionComparisonModalProps> = ({
                         <tbody>
                             {sortedRows.length === 0 ? (
                                 <tr>
-                                    <td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: colors.textTertiary, fontStyle: 'italic' }}>
+                                    <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: colors.textTertiary, fontStyle: 'italic' }}>
                                         No action to compare yet — simulate an action or show the suggestions first.
                                     </td>
                                 </tr>
-                            ) : sortedRows.map(({ id, details, status, overload, max, isFault }) => (
+                            ) : sortedRows.map(({ id, details, status, overload, max, priors, overloadsLeft, isFault }) => (
                                 <tr key={id} data-testid={`compare-row-${id}`} data-status={status}
                                     className={id === viewingActionId ? 'selected' : undefined}>
                                     <td style={{ fontSize: '12px', fontWeight: 600 }}>
@@ -295,8 +321,15 @@ const ActionComparisonModal: React.FC<ActionComparisonModalProps> = ({
                                     </td>
                                     {lineCell(overload?.line ?? null, `compare-row-${id}-overload-line`,
                                         overload ? details.half_open_overloads?.[overload.line] : undefined)}
+                                    <td>
+                                        {priors.total > 0
+                                            ? <ResolvedConstraintsPill priors={priors} monitoringFactor={monitoringFactor}
+                                                displayName={displayName} testId={`compare-row-${id}-resolved`} />
+                                            : '—'}
+                                    </td>
                                     <td>{max ? loadingBadge(max.rho, `compare-row-${id}-max-rho`) : '—'}</td>
                                     {lineCell(max?.line ?? null, `compare-row-${id}-max-line`)}
+                                    <td style={{ textAlign: 'center' }}>{isFault ? '—' : overloadsLeftCell(id, overloadsLeft)}</td>
                                     <td>
                                         <div style={{ display: 'flex', justifyContent: 'center', gap: '6px' }}>
                                             {decisionButton('select', id, status)}

@@ -10,10 +10,16 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
 ### Features — action card: loadings before → after the action
 
 - **The viewing card reads each loading N-1 → after the action**:
-  `85.2% → 97.1%  LINE_A` for the most loaded line, and for **every
-  constraint the contingency had** — most loaded first, those left out of
-  the analysis included (before, the card listed the analysed ones only).
-  The hover text gives both rates and the change in points.
+  `85.2% → 97.1%  LINE_A` for the most loaded line and, of the constraints
+  the contingency had (those left out of the analysis included), the one
+  still the most loaded after the action. The hover text gives both rates
+  and the change in points.
+- **Resolved pill** (`✓ 1/2`): how many of the constraints the action
+  resolves; on hover, each of the others before → after. On the viewing card
+  (with several constraints) and in Compare Actions.
+- **Compare Actions**: the contingency overload is picked among every
+  constraint, a *Resolved* column, and an *Overloads left* column (the lines
+  still overloaded after the action, their list on hover).
 - **New constraints under the most loaded line**: the other lines the action
   overloads that the contingency did not, each before → after (warning
   pictogram). When it creates none, the most loaded line stands alone.

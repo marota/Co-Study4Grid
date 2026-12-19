@@ -63,5 +63,5 @@ export function overloadsAfterAction(
 export function overloadsTooltip(overloads: readonly OverloadAfter[], displayName: (id: string) => string): string {
     const rows = overloads.map(o =>
         `${o.rho === null ? '—' : `${(o.rho * 100).toFixed(1)}%`}  ${displayName(o.line)}${o.preExisting ? ' (already overloaded in N)' : ''}`);
-    return [`${overloads.length} lines still overloaded after this action:`, ...rows].join('\n');
+    return [`${overloads.length} line${overloads.length === 1 ? '' : 's'} still overloaded after this action:`, ...rows].join('\n');
 }

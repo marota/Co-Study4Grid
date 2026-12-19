@@ -93,6 +93,45 @@ export function loadingEvolutionView(details: EvolutionDetails, linesOverloaded:
     };
 }
 
+/** The contingency's constraints once the action is applied — the card's and the Compare table's. */
+export interface PriorConstraints {
+    /** The one still the most loaded after the action: the one put forward. */
+    shown: ConstraintRow | null;
+    /** All the others, most loaded after the action first. */
+    others: ConstraintRow[];
+    /** How many of them all the action resolves: at or below the monitoring factor after it. */
+    resolved: number;
+    total: number;
+}
+
+/** See {@link PriorConstraints}; the constraints as {@link loadingEvolutionView} reads them. */
+export function priorConstraints(
+    details: EvolutionDetails, linesOverloaded: readonly string[], monitoringFactor: number,
+): PriorConstraints {
+    const rows = [...loadingEvolutionView(details, linesOverloaded).constraints].sort((a, b) => b.after - a.after);
+    return {
+        shown: rows[0] ?? null,
+        others: rows.slice(1),
+        resolved: rows.filter(r => r.after <= monitoringFactor).length,
+        total: rows.length,
+    };
+}
+
+/**
+ * The hover text of the resolved-constraints indicator: how many the action
+ * resolves, then each constraint but the one put forward, before → after.
+ */
+export function resolvedConstraintsTooltip(
+    p: PriorConstraints, displayName: (id: string) => string, monitoringFactor: number,
+): string {
+    const head = `${p.resolved} of the ${p.total} constraint${p.total === 1 ? '' : 's'} before this action resolved by it`
+        + ` (${formatLoading(monitoringFactor)} or below after it)`;
+    if (p.others.length === 0) return head;
+    const rows = p.others.map(o => `${formatLoading(o.before)} → ${formatLoading(o.after)}  ${displayName(o.line)}`
+        + (o.after <= monitoringFactor ? ' — resolved' : ' — still overloaded'));
+    return [head, `${p.shown ? `Besides ${displayName(p.shown.line)}` : 'The constraints'}, before (N-1) → after:`, ...rows].join('\n');
+}
+
 /** A loading in percent, one decimal — `—` when unknown. */
 export const formatLoading = (rho: number | null): string => (rho == null ? '—' : `${(rho * 100).toFixed(1)}%`);
 

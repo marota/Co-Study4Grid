@@ -848,7 +848,7 @@ const ActionFeed: React.FC<ActionFeedProps> = ({
         ...selectedEntries.map(([id, details]) => ({ id, details, status: 'selected' as const })),
         ...revealedEntries.map(({ entry: [id, details] }) => ({ id, details, status: 'suggested' as const })),
         ...rejectedEntries.map(([id, details]) => ({ id, details, status: 'rejected' as const })),
-    ], linesOverloaded), [selectedEntries, revealedEntries, rejectedEntries, linesOverloaded]);
+    ], linesOverloaded, monitoringFactor), [selectedEntries, revealedEntries, rejectedEntries, linesOverloaded, monitoringFactor]);
 
     const activeAnalysisResult = useMemo(() => {
         if (pendingAnalysisResult) return pendingAnalysisResult;

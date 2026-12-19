@@ -6,7 +6,7 @@
 // This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface to help solve contigencies for a grid state under study.
 
 import { describe, it, expect } from 'vitest';
-import { formatLoading, loadingChangeTooltip, loadingEvolutionView } from './loadingEvolution';
+import { formatLoading, loadingChangeTooltip, loadingEvolutionView, priorConstraints, resolvedConstraintsTooltip } from './loadingEvolution';
 
 describe('loadingEvolutionView', () => {
     const evolution = {
@@ -98,5 +98,45 @@ describe('loadingChangeTooltip / formatLoading', () => {
     it('leaves the change out when a loading is unknown', () => {
         expect(loadingChangeTooltip('Line A', null, 0.6)).toBe('Line A: — before this action (N-1) → 60.0% after it');
         expect(formatLoading(null)).toBe('—');
+    });
+});
+
+describe('priorConstraints / resolvedConstraintsTooltip', () => {
+    const details = {
+        rho_before: [1.18, 1.02], rho_after: [0.95, 0.9], max_rho_line: 'MAX',
+        loading_evolution: {
+            max_line: null, most_increased: null, most_decreased: null,
+            constraints: [
+                { line: 'OVL_1', rho_before: 1.18, rho_after: 0.95 },
+                { line: 'OVL_2', rho_before: 1.02, rho_after: 0.9 },
+                { line: 'OVL_3', rho_before: 1.25, rho_after: 1.04 },
+            ],
+        },
+    };
+
+    it('puts forward the constraint still the most loaded after the action and counts those resolved', () => {
+        const p = priorConstraints(details, ['OVL_1', 'OVL_2'], 0.95);
+        expect(p.shown).toEqual({ line: 'OVL_3', before: 1.25, after: 1.04 });
+        expect(p.others.map(o => o.line)).toEqual(['OVL_1', 'OVL_2']);
+        // At or below the monitoring factor: resolved (OVL_1 at 95.0 % included).
+        expect(p).toMatchObject({ resolved: 2, total: 3 });
+    });
+
+    it('lists the others before → after, resolved or not', () => {
+        const p = priorConstraints({ ...details, loading_evolution: { ...details.loading_evolution, constraints: [
+            { line: 'A', rho_before: 1.2, rho_after: 0.8 }, { line: 'B', rho_before: 1.1, rho_after: 1.0 },
+            { line: 'C', rho_before: 1.05, rho_after: 0.99 },
+        ] } }, [], 0.95);
+        expect(resolvedConstraintsTooltip(p, id => `name ${id}`, 0.95).split('\n')).toEqual([
+            '1 of the 3 constraints before this action resolved by it (95.0% or below after it)',
+            'Besides name B, before (N-1) → after:',
+            '105.0% → 99.0%  name C — still overloaded',
+            '120.0% → 80.0%  name A — resolved',
+        ]);
+    });
+
+    it('no constraint: nothing shown, nothing counted', () => {
+        expect(priorConstraints({ rho_before: null, rho_after: null, max_rho_line: '' }, [], 0.95))
+            .toEqual({ shown: null, others: [], resolved: 0, total: 0 });
     });
 });

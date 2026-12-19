@@ -33,7 +33,7 @@ const rows = buildComparisonRows([
     { id: 'disco_L_X', status: 'selected' as ComparisonStatus, details: detail({ rho_after: [0.82, 0.97], max_rho: 1.04, max_rho_line: 'L_X' }) },
     { id: 'disco_L_Y', status: 'suggested' as ComparisonStatus, details: detail({ rho_after: [0.88, 0.6], max_rho: 0.88, max_rho_line: 'L_A' }) },
     { id: 'disco_L_A', status: 'rejected' as ComparisonStatus, details: detail({ rho_after: [0.33, 0.7], max_rho: 0.91, max_rho_line: 'L_Y', half_open_overloads: { L_B: 12.34 } }) },
-], ['L_A', 'L_B']);
+], ['L_A', 'L_B'], 0.95);
 
 const renderModal = (over: Partial<React.ComponentProps<typeof ActionComparisonModal>> = {}) => {
     const onClose = vi.fn();
@@ -224,10 +224,36 @@ describe('ActionComparisonModal', () => {
         expect(within(screen.getByTestId('compare-table')).getByText('Decision', { selector: 'th' })).toHaveStyle({ overflowWrap: 'normal' });
     });
 
+    it('tells how many constraints each action resolves, the others before → after on hover', () => {
+        renderModal();
+        // disco_L_X: L_B still the most loaded (97 %, put forward), L_A resolved (82 %).
+        const pill = screen.getByTestId('compare-row-disco_L_X-resolved');
+        expect(pill).toHaveTextContent('1/2');
+        expect(pill.getAttribute('title')!.split('\n')).toEqual([
+            '1 of the 2 constraints before this action resolved by it (95.0% or below after it)',
+            'Besides Line B, before (N-1) → after:',
+            '130.0% → 82.0%  Line A — resolved',
+        ]);
+        expect(screen.getByTestId('compare-row-disco_L_Y-resolved')).toHaveTextContent('2/2');
+        expect(screen.getByTitle(/^How many of the lines the contingency overloads the action resolves/)).toHaveTextContent('Resolved');
+    });
+
+    it('counts the lines still overloaded after each action, their list on hover', () => {
+        renderModal();
+        // disco_L_X leaves L_B (97 %) and its max line L_X (104 %) overloaded.
+        const left = screen.getByTestId('compare-row-disco_L_X-left');
+        expect(left).toHaveTextContent('2');
+        expect(left.getAttribute('title')!.split('\n')[0]).toBe('2 lines still overloaded after this action:');
+        const none = screen.getByTestId('compare-row-disco_L_Y-left');
+        expect(none).toHaveTextContent('0');
+        expect(none).toHaveAttribute('title', 'No line overloaded after this action');
+        expect(screen.getByTitle(/^How many lines are still overloaded after the action/)).toHaveTextContent('Overloads left');
+    });
+
     it('marks a fault and leaves its missing figures blank', () => {
         const faultRows = buildComparisonRows([
             { id: 'disco_L_X', status: 'suggested', details: detail({ rho_after: null, max_rho: null, non_convergence: 'diverged' }) },
-        ], ['L_A', 'L_B']);
+        ], ['L_A', 'L_B'], 0.95);
         renderModal({ rows: faultRows });
         const row = screen.getByTestId('compare-row-disco_L_X');
         expect(within(row).getByText('divergent')).toHaveAttribute('title', 'diverged');
