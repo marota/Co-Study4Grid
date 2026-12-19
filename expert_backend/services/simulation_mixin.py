@@ -12,7 +12,6 @@ and action dictionary management methods.
 """
 
 import logging
-import time
 
 import numpy as np
 
@@ -298,9 +297,6 @@ class SimulationMixin(_Base):
         )
         n.set_working_variant(original_variant)
 
-        # Tracker kept for future perf instrumentation — cheap to keep.
-        _ = time.perf_counter()
-
         description_unitaire = build_combined_description(
             action_ids, self._dict_action, recent_actions
         )
@@ -354,6 +350,7 @@ class SimulationMixin(_Base):
                 metrics["lines_overloaded_after"], obs_simu_action, monitoring_factor)),
             "persistent_n_overloads": sanitize_for_json(metrics.get("persistent_n_overloads", [])),
             "half_open_overloads": sanitize_for_json(half_open_overloads),
+            "loading_evolution": metrics.get("loading_evolution"),
             "switched_branches": metrics.get("switched_branches", []),
             "is_estimated": False,
             "contingency": list(norm_contingency),

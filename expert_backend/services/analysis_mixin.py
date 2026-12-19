@@ -47,10 +47,12 @@ from expert_backend.services.analysis.action_enrichment import (
     compute_redispatch_details,
     compute_lines_overloaded_after,
     compute_lines_overloaded_after_rho,
+    compute_loading_evolution,
     compute_pst_details,
     derive_non_convergence,
     extract_action_topology,
     is_renewable_gen,
+    monitored_line_names,
     name_switches_in,
     scale_rho_series,
 )
@@ -239,6 +241,8 @@ class AnalysisMixin(_Base):
         library leaves without a description.
         """
         monitoring_factor = getattr(config, "MONITORING_FACTOR_THERMAL_LIMITS", 0.95)
+        obs_n1 = self._obs_n1_from_context()
+        monitored = monitored_line_names(obs_n1, self._get_monitoring_parameters)
         enriched_actions = {}
         for action_id, action_data in prioritized_actions_dict.items():
             rho_before_raw = action_data.get("rho_before")
@@ -275,6 +279,8 @@ class AnalysisMixin(_Base):
                 "lines_overloaded_after": sanitize_for_json(lines_overloaded_after),
                 "lines_overloaded_after_rho": sanitize_for_json(compute_lines_overloaded_after_rho(
                     lines_overloaded_after, action_data.get("observation"), monitoring_factor)),
+                "loading_evolution": sanitize_for_json(compute_loading_evolution(
+                    obs_n1, action_data.get("observation"), max_rho_line, monitoring_factor, monitored)),
             }
 
             action_obj = action_data.get("action")

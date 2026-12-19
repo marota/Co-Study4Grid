@@ -23,6 +23,7 @@ from typing import Any, Callable, TypeVar
 
 import numpy as np
 
+from expert_backend.services.analysis.action_enrichment import compute_loading_evolution
 from expert_backend.services.sanitize import sanitize_for_json
 
 logger = logging.getLogger(__name__)
@@ -661,7 +662,7 @@ def compute_action_metrics(
     Returns a dict with: ``rho_before``, ``rho_after``, ``max_rho``,
     ``max_rho_line``, ``is_rho_reduction``, ``is_islanded``,
     ``n_components_after``, ``disconnected_mw``, ``lines_overloaded_after``,
-    ``persistent_n_overloads``, ``switched_branches``.
+    ``persistent_n_overloads``, ``switched_branches``, ``loading_evolution``.
     Handles the non-convergence case by zeroing action-side fields.
     """
     mf = float(monitoring_factor)
@@ -682,6 +683,7 @@ def compute_action_metrics(
         "disconnected_mw": 0.0,
         "lines_overloaded_after": [],
         "switched_branches": [],
+        "loading_evolution": None,
     }
 
     if info_action.get("exception"):
@@ -740,6 +742,9 @@ def compute_action_metrics(
         if len(monitored_rho) > 0:
             result["max_rho"] = float(np.max(monitored_rho)) * mf
             result["max_rho_line"] = monitored_names[int(np.argmax(monitored_rho))]
+        # The card's N-1 → after figures, over the lines of the max loading.
+        result["loading_evolution"] = compute_loading_evolution(
+            obs_simu_defaut, obs_simu_action, result["max_rho_line"], mf, monitored=monitored_names.tolist())
     except Exception as e:
         logger.warning("compute_action_metrics: max_rho / overload calc failed: %s", e)
 
@@ -842,6 +847,7 @@ def serialize_action_result(action_id: str, action_data: dict) -> dict:
         "lines_overloaded_after": sanitize_for_json(action_data.get("lines_overloaded_after", [])),
         "lines_overloaded_after_rho": sanitize_for_json(action_data.get("lines_overloaded_after_rho", [])),
         "half_open_overloads": sanitize_for_json(action_data.get("half_open_overloads", {})),
+        "loading_evolution": sanitize_for_json(action_data.get("loading_evolution")),
         "switched_branches": list(action_data.get("switched_branches") or []),
         "is_estimated": False,
         "action_topology": action_data.get("action_topology"),

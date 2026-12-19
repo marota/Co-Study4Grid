@@ -7,6 +7,29 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Features — action card: loadings before → after the action
+
+- **The viewing card reads each loading N-1 → after the action**:
+  `85.2% → 97.1%  LINE_A` for the most loaded line, and for every overload
+  of the contingency. The hover text gives both rates and the change in
+  points.
+- **No words added — a pictogram in front of the figure, its meaning on
+  hover**: a crown for the contingency's overload that was the most loaded
+  before the action (it also replaces the max row's *still the most loaded*
+  words), a rising trend for the **largest rise** (of the lines the action
+  leaves at or above 80 %, the one it loads the most), a falling trend for
+  the **largest drop** (of the lines at or above 80 % in N-1 and still in
+  service, the one it relieves the most). A rise / drop whose line no row
+  shows gets a row of its own, led by its trend.
+- **The sidebar summary's overloads read the same way**, before → after the
+  contingency: `MANDAL71WARAN (78.0% → 105.2%)` (the N rate was on hover only).
+- Backend: every action — suggestion or manual simulation — carries
+  `loading_evolution` (`compute_loading_evolution`, over the lines of the max
+  loading), saved and restored with the session. At rest the card is
+  unchanged.
+- Details: [`docs/features/action-card.md`](docs/features/action-card.md)
+  § "Layout", item 4.
+
 ### Fixes — one card for an action the operator and the model both chose; pins named as cards
 
 - **A suggestion that repeats the operator's action under another id is no

@@ -163,6 +163,7 @@ export function buildSessionResult(input: SessionInput): SessionResult {
                         disconnected_mw: detail.disconnected_mw,
                         lines_overloaded_after: detail.lines_overloaded_after,
                         lines_overloaded_after_rho: detail.lines_overloaded_after_rho,
+                        loading_evolution: detail.loading_evolution,
                         half_open_overloads: detail.half_open_overloads,
                         switched_branches: detail.switched_branches,
                         load_shedding_details: detail.load_shedding_details,

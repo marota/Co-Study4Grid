@@ -204,6 +204,104 @@ describe('ActionCard', () => {
         });
     });
 
+    describe('loading N-1 → after the action (viewing card)', () => {
+        // N-1: OVL_1 at 118 % (the worst), OVL_2 at 102 %. The action relieves
+        // both and makes MAX the most loaded (85.2 % → 97.1 %).
+        const evolved: ActionDetail = {
+            ...baseDetails,
+            rho_before: [1.18, 1.02],
+            rho_after: [0.95, 0.9],
+            max_rho: 0.971,
+            max_rho_line: 'MAX',
+            is_rho_reduction: true,
+            loading_evolution: {
+                max_line: { line: 'MAX', rho_before: 0.852, rho_after: 0.971 },
+                most_increased: { line: 'UP', rho_before: 0.7, rho_after: 0.85 },
+                most_decreased: { line: 'DOWN', rho_before: 0.9, rho_after: 0.6 },
+            },
+        };
+        const contingency = ['OVL_1', 'OVL_2'];
+
+        it('shows the most loaded line before → after', () => {
+            render(<ActionCard {...defaultProps} details={evolved} linesOverloaded={contingency} isViewing={true} />);
+            const change = screen.getByTestId('action-card-act_1-change-MAX');
+            expect(change).toHaveTextContent('85.2%→97.1%');
+            expect(change).toHaveAttribute('title', 'MAX: 85.2% before this action (N-1) → 97.1% after it (+11.9 pts)');
+        });
+
+        // A marker is a pictogram in front of its row's figure: no text, its meaning on hover.
+        const expectMarkerBefore = (markerId: string, changeId: string, tip: RegExp) => {
+            const marker = screen.getByTestId(markerId);
+            const change = screen.getByTestId(changeId);
+            expect(marker).toHaveAttribute('role', 'img');
+            expect(marker).toHaveTextContent('');
+            expect(marker).toHaveAttribute('title', expect.stringMatching(tip));
+            expect(marker.parentElement).toContainElement(change);
+            expect(marker.compareDocumentPosition(change) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        };
+
+        it('shows the contingency\'s overload that was the most loaded, before → after, marked in front', () => {
+            render(<ActionCard {...defaultProps} details={evolved} linesOverloaded={contingency} isViewing={true} />);
+            expect(screen.getByTestId('action-card-act_1-change-OVL_1')).toHaveTextContent('118.0%→95.0%');
+            expect(screen.getByTestId('action-card-act_1-change-OVL_2')).toHaveTextContent('102.0%→90.0%');
+            expectMarkerBefore('action-card-act_1-was-most', 'action-card-act_1-change-OVL_1', /^Was the most loaded/);
+            expect(screen.getByTestId('action-card-act_1-loading')).not.toHaveTextContent(/was the most loaded/i);
+        });
+
+        it('gives the largest rise and the largest drop a row of their own', () => {
+            render(<ActionCard {...defaultProps} details={evolved} linesOverloaded={contingency} isViewing={true} />);
+            const rise = screen.getByTestId('action-card-act_1-rise');
+            expect(rise).toHaveTextContent(/^70\.0%→85\.0%UP$/);
+            expect(within(rise).getByRole('img').getAttribute('title')).toMatch(/^Largest rise — .* at or above 80%/);
+            const drop = screen.getByTestId('action-card-act_1-drop');
+            expect(drop).toHaveTextContent(/^90\.0%→60\.0%DOWN$/);
+            expect(within(drop).getByRole('img').getAttribute('title')).toMatch(/^Largest drop — /);
+        });
+
+        it('marks a row that already shows the line instead of repeating it', () => {
+            // The drop is the worst overload, the rise the max line.
+            render(<ActionCard {...defaultProps} linesOverloaded={contingency} isViewing={true}
+                details={{ ...evolved, loading_evolution: {
+                    max_line: evolved.loading_evolution!.max_line,
+                    most_increased: { line: 'MAX', rho_before: 0.852, rho_after: 0.971 },
+                    most_decreased: { line: 'OVL_1', rho_before: 1.18, rho_after: 0.95 },
+                } }} />);
+            expect(screen.queryByTestId('action-card-act_1-rise')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('action-card-act_1-drop')).not.toBeInTheDocument();
+            expectMarkerBefore('action-card-act_1-rise-mark', 'action-card-act_1-change-MAX', /^Largest rise/);
+            expectMarkerBefore('action-card-act_1-drop-mark', 'action-card-act_1-change-OVL_1', /^Largest drop/);
+            expectMarkerBefore('action-card-act_1-was-most', 'action-card-act_1-change-OVL_1', /^Was the most loaded/);
+        });
+
+        it('when the overload is still the most loaded: one row, before → after, the crown in front', () => {
+            render(<ActionCard {...defaultProps} isViewing={true} />);
+            expect(screen.getByTestId('action-card-act_1-change-LINE_A')).toHaveTextContent('105.0%→85.0%');
+            expectMarkerBefore('action-card-act_1-still-max', 'action-card-act_1-change-LINE_A',
+                /^The line the contingency overloads is still the most loaded .* already the most loaded before it/);
+            expect(screen.queryByTestId('action-card-act_1-was-most')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('action-card-act_1-after')).not.toBeInTheDocument();
+        });
+
+        it('a session saved before loading_evolution: the rate alone where the N-1 loading is unknown', () => {
+            const legacy: ActionDetail = { ...evolved, loading_evolution: undefined };
+            render(<ActionCard {...defaultProps} details={legacy} linesOverloaded={contingency} isViewing={true} />);
+            expect(screen.queryByTestId('action-card-act_1-change-MAX')).not.toBeInTheDocument();
+            expect(screen.getByText('97.1%')).toBeInTheDocument();
+            expect(screen.getByTestId('action-card-act_1-change-OVL_1')).toHaveTextContent('118.0%→95.0%');
+            expect(screen.queryByTestId('action-card-act_1-rise')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('action-card-act_1-drop')).not.toBeInTheDocument();
+        });
+
+        it('is not on the card at rest', () => {
+            render(<ActionCard {...defaultProps} details={evolved} linesOverloaded={contingency} />);
+            expect(screen.queryByTestId('action-card-act_1-change-MAX')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('action-card-act_1-rise')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('action-card-act_1-drop')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('action-card-act_1-was-most')).not.toBeInTheDocument();
+            expect(screen.getByText('97.1%')).toBeInTheDocument();
+        });
+    });
+
     it('marks the card with data-viewing="true" when isViewing is true', () => {
         // The viewing-state signal is now a higher-saturation left-edge
         // accent stripe + a `data-viewing` attribute on the card root,
@@ -345,8 +443,8 @@ describe('ActionCard', () => {
     it('shows the overloads after the action on the viewing card only, grouped with the max loading', () => {
         // At rest the per-card max ρ% summary stands alone; the viewing
         // card adds the per-line breakdown IN THE SAME loading group (same
-        // kind of information). "Loading before" stays in the sticky
-        // Overloads panel and never appears on the card.
+        // kind of information). The N-1 rate reads in front of each rate
+        // (`105.0% → 85.0%`), never as a "Loading before" label.
         const { rerender } = render(<ActionCard {...defaultProps} details={movedMax} />);
         expect(screen.queryByTestId('action-card-act_1-after')).not.toBeInTheDocument();
         expect(screen.queryByText(/loading before/i)).not.toBeInTheDocument();
@@ -377,7 +475,7 @@ describe('ActionCard', () => {
         render(<ActionCard {...defaultProps} isViewing={true} />);
         expect(screen.queryByTestId('action-card-act_1-after')).not.toBeInTheDocument();
         const mention = screen.getByTestId('action-card-act_1-still-max');
-        expect(mention).toHaveTextContent('still the most loaded');
+        expect(mention).toHaveAttribute('role', 'img');
         expect(mention).toHaveAttribute('title', expect.stringMatching(/^The line the contingency overloads is still the most loaded/));
         expect(screen.getByTitle(/^Max loading/)).toHaveTextContent(/85\.0%\s*LINE_A/);
     });

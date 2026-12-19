@@ -16,7 +16,7 @@ interface SidebarSummaryProps {
   n1LinesOverloaded: string[] | undefined;
   n1LinesOverloadedRho: number[] | undefined;
   /** Each N-1 overload's loading before the contingency (N), parallel to
-   *  `n1LinesOverloaded` — told on hovering its percentage. */
+   *  `n1LinesOverloaded` — shown before its percentage (`87.0% → 121.0%`). */
   n1LinesOverloadedRhoBefore?: (number | null)[];
   /** N-state pre-existing overloads. Surfaced via the info bubble next to
    *  the Overloads label, since they are no longer shown in a dedicated
@@ -192,8 +192,9 @@ export default function SidebarSummary({
               const rho = n1LinesOverloadedRho?.[i];
               const rhoPct = rho != null && !Number.isNaN(rho) ? `${(rho * 100).toFixed(1)}%` : null;
               const before = n1LinesOverloadedRhoBefore?.[i];
-              const rhoTitle = rhoPct && before != null && !Number.isNaN(before)
-                ? `${displayName(name)}: ${(before * 100).toFixed(1)}% before the contingency → ${rhoPct} after`
+              const beforePct = before != null && !Number.isNaN(before) ? `${(before * 100).toFixed(1)}%` : null;
+              const rhoTitle = rhoPct && beforePct
+                ? `${displayName(name)}: ${beforePct} before the contingency → ${rhoPct} after`
                 : undefined;
               const isSelected = selectedOverloads?.has(name) ?? true;
               return (
@@ -231,10 +232,16 @@ export default function SidebarSummary({
                       title={rhoTitle}
                       style={{
                         color: isSelected ? colors.textPrimary : colors.borderStrong, marginLeft: space.half,
-                        cursor: rhoTitle ? 'help' : undefined,
+                        cursor: rhoTitle ? 'help' : undefined, whiteSpace: 'nowrap',
                       }}
                     >
-                      ({rhoPct})
+                      {/* Its loading before the contingency (N) → after it, as the action cards read theirs. */}
+                      ({beforePct && rhoTitle && (
+                        <>
+                          <span style={{ color: isSelected ? colors.textTertiary : undefined }}>{beforePct}</span>
+                          <span aria-hidden style={{ color: isSelected ? colors.textTertiary : undefined, margin: '0 3px' }}>→</span>
+                        </>
+                      )}{rhoPct})
                     </span>
                   )}
                 </React.Fragment>

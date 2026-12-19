@@ -419,6 +419,7 @@ export function useSession(): SessionState {
             // overload halos until the user re-ran analysis.
             lines_overloaded_after: entry.lines_overloaded_after,
             lines_overloaded_after_rho: entry.lines_overloaded_after_rho,
+            loading_evolution: entry.loading_evolution,
             half_open_overloads: entry.half_open_overloads,
             switched_branches: entry.switched_branches,
             load_shedding_details: entry.load_shedding_details,

@@ -9,7 +9,8 @@ import React from 'react';
 
 export type GlyphKind =
     | 'gauge' | 'after' | 'openEnd' | 'user' | 'model' | 'pin'
-    | 'copy' | 'check' | 'star' | 'cross' | 'warning' | 'info' | 'table';
+    | 'copy' | 'check' | 'star' | 'cross' | 'warning' | 'info' | 'table'
+    | 'rise' | 'drop' | 'crown';
 
 // Same family as ActionTypeIcon / SeverityIcon: a 16-unit grid, 1.6
 // strokes, `currentColor` — the caller owns the tint, the glyph the shape.
@@ -80,6 +81,26 @@ const GLYPHS: Record<GlyphKind, React.ReactNode> = {
             <circle cx="8" cy="8" r="6.2" />
             <path d="M8 7.3 V11.4" />
             <circle cx="8" cy="4.9" r="0.8" fill="currentColor" stroke="none" />
+        </>
+    ),
+    // A trend going up / down: the line the action loads / relieves the most.
+    rise: (
+        <>
+            <path d="M2 12.5 L6.2 8.3 L8.8 10.6 L14 5" />
+            <path d="M10.2 5 H14 V8.8" />
+        </>
+    ),
+    drop: (
+        <>
+            <path d="M2 3.5 L6.2 7.7 L8.8 5.4 L14 11" />
+            <path d="M10.2 11 H14 V7.2" />
+        </>
+    ),
+    // A crown: the line that was the most loaded.
+    crown: (
+        <>
+            <path d="M2.4 12 L1.8 5 L5.4 8.2 L8 3.4 L10.6 8.2 L14.2 5 L13.6 12 Z" />
+            <path d="M2.6 14.2 H13.4" />
         </>
     ),
     // A grid of rows and columns: the actions compared side by side.

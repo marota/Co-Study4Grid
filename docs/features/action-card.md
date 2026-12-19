@@ -63,8 +63,9 @@ After:
    chip whose tooltip explains the charging current). Both rows read alike:
    the rate first, then the line. When the most loaded line is still the
    overloaded one (same line, same value), the second row would only repeat
-   the first: it is left out and the max-loading row says *still the most
-   loaded* (taking the half-open chip along, when there is one). On the
+   the first: it is left out and the max-loading row marks it (a pictogram in
+   front of the figure, *still the most loaded* on hover — taking the
+   half-open chip along, when there is one). On the
    viewing card the group is a framed panel: same kind of information, one
    place.
    **Several overloads left**: when more than one line is still overloaded
@@ -84,6 +85,36 @@ After:
    figure and read `—`); a session saved before that field still shows `—` for
    those. The Contingency state keeps its own list of the overloads before any
    action (the sidebar summary).
+   **Before → after, on the viewing card**: each loading reads `N-1 → after
+   the action` (`85.2% → 97.1%  LINE_A`, the N-1 rate muted, the hover text
+   giving both and the change in points) — the most loaded line and every
+   overload of the contingency. No words are added to the rows: what stands
+   out is said by a pictogram **in front of the figure**, its meaning on hover:
+   - **crown** — the contingency's overload that was the most loaded before
+     the action. On the max row it replaces the former *still the most
+     loaded* words (the crown when that line was also the most loaded
+     before, the overload's peak-line pictogram otherwise);
+   - **rising trend** (amber) — the **largest rise**: of the lines the action
+     leaves at or above 80 %, the one whose loading rose the most;
+   - **falling trend** (green) — the **largest drop**: of the lines at or
+     above 80 % in N-1 and still in service after the action (a line it opens
+     is cut, not relieved), the one whose loading fell the most.
+   When no row shows the line of the rise / drop, it gets a row of its own,
+   led by its trend pictogram. A change under 0.1 point is neither. The
+   figures come from the backend's `loading_evolution`
+   (`compute_loading_evolution` in `services/analysis/action_enrichment.py`:
+   `max_line` with its N-1 loading, `most_increased`, `most_decreased`, each
+   `{line, rho_before, rho_after}`, over the lines of the max loading —
+   monitored, with a permanent limit), for the suggestions (step 2, against
+   the step-1 N-1 observation) and the manual simulations alike, saved with
+   the session; the card reads them through `utils/loadingEvolution.ts`. A
+   session saved before the field shows the overloads' N-1 rate (from
+   `rho_before`) and no rise / drop. At rest the card keeps the max loading
+   alone.
+   The **sidebar summary** reads the contingency's overloads the same way,
+   one step earlier: `MANDAL71WARAN (78.0% → 105.2%)` — before the
+   contingency (N, the N-1 diagram's `lines_overloaded_rho_before`) → after
+   it.
 5. **The rest** — fault pills
    (load-flow failure, islanding, pre-existing N overloads), the parameter
    editors (shedding / curtailment / redispatch MW, PST tap — with the tap

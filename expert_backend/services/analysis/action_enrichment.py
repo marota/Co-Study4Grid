@@ -18,6 +18,8 @@ import logging
 import re
 from typing import Any, Iterable
 
+import numpy as np
+
 from expert_backend.services.sanitize import sanitize_for_json
 
 logger = logging.getLogger(__name__)
@@ -262,6 +264,103 @@ def compute_lines_overloaded_after_rho(
     except Exception as e:  # presentation-layer extra: the card degrades to names only
         logger.debug("compute_lines_overloaded_after_rho: read failed: %s", e)
         return unknown
+
+
+#: Loading (on ``max_rho``'s scale) from which a line takes part in the action
+#: card's rise / drop figures: the largest rise among the lines the action
+#: leaves at or above it, the largest drop among those that were at or above it.
+LOADING_EVOLUTION_THRESHOLD = 0.8
+#: A change below 0.1 point is neither a rise nor a drop (the card shows one decimal).
+_MIN_LOADING_CHANGE = 0.001
+
+
+def _loading_change(names: list[str], before: np.ndarray, after: np.ndarray, i: int) -> dict:
+    """``{line, rho_before, rho_after}`` of line ``i`` — ``None`` for a loading not known."""
+    def value(v: float) -> float | None:
+        return float(v) if np.isfinite(v) else None
+    return {"line": names[i], "rho_before": value(before[i]), "rho_after": value(after[i])}
+
+
+def monitored_line_names(obs_n1: Any, get_monitoring_parameters: Any) -> set[str] | None:
+    """The lines an action's max loading reads — monitored and with a permanent
+    limit — from ``get_monitoring_parameters(obs_n1)`` (``(lines_we_care_about,
+    branches_with_limits)``); ``None`` (every line) when they cannot be told."""
+    if obs_n1 is None:
+        return None
+    try:
+        lines_we_care_about, branches_with_limits = get_monitoring_parameters(obs_n1)
+        return {str(n) for n in lines_we_care_about} & {str(n) for n in branches_with_limits}
+    except Exception as e:
+        logger.debug("monitored_line_names: %s", e)
+        return None
+
+
+def compute_loading_evolution(
+    obs_before: Any,
+    obs_after: Any,
+    max_rho_line: str | None,
+    monitoring_factor: float,
+    monitored: Iterable[str] | None = None,
+    threshold: float = LOADING_EVOLUTION_THRESHOLD,
+) -> dict | None:
+    """How the action moved the line loadings, from the N-1 state
+    (``obs_before``) to after the action (``obs_after``).
+
+    Each figure is ``{line, rho_before, rho_after}`` on ``max_rho``'s scale (the
+    observation's ``rho`` times the monitoring factor), or ``None``:
+
+    - ``max_line``: the action's most loaded line (``max_rho_line``), with the
+      loading it had in the N-1 state;
+    - ``most_increased``: among the ``monitored`` lines the action leaves at or
+      above ``threshold``, the one whose loading rose the most;
+    - ``most_decreased``: among the ``monitored`` lines at or above
+      ``threshold`` in the N-1 state and still in service after the action (a
+      line it opens is not relieved, it is cut), the one whose loading fell the
+      most.
+
+    ``monitored`` (line names; ``None`` = every line) is the scope of the
+    action's ``max_rho``. ``None`` when an observation is missing or cannot be
+    read: the action card then leaves these figures out.
+    """
+    if obs_before is None or obs_after is None:
+        return None
+    try:
+        mf = float(monitoring_factor)
+        names = [str(n) for n in obs_after.name_line]
+        after = np.asarray(obs_after.rho, dtype=float).reshape(-1) * mf
+        names_before = [str(n) for n in obs_before.name_line]
+        before_all = np.asarray(obs_before.rho, dtype=float).reshape(-1) * mf
+        if names_before == names:
+            before = before_all
+        else:
+            index = {n: i for i, n in enumerate(names_before)}
+            before = np.array([before_all[index[n]] if n in index else np.nan for n in names])
+        if not names or len(after) != len(names) or len(before) != len(names):
+            return None
+        scope = np.ones(len(names), dtype=bool) if monitored is None else np.isin(names, list(monitored))
+        scope &= np.isfinite(before) & np.isfinite(after)
+        status = getattr(obs_after, "line_status", None)
+        in_service = np.ones(len(names), dtype=bool)
+        if status is not None and len(status) == len(names):
+            in_service = np.asarray(status, dtype=bool).reshape(-1)
+        change = np.where(scope, after - before, 0.0)
+
+        def pick(mask: np.ndarray, sign: float) -> dict | None:
+            if not mask.any():
+                return None
+            i = int(np.argmax(np.where(mask, sign * change, -np.inf)))
+            return _loading_change(names, before, after, i)
+
+        max_index = names.index(str(max_rho_line)) if max_rho_line and str(max_rho_line) in names else None
+        return {
+            "max_line": _loading_change(names, before, after, max_index) if max_index is not None else None,
+            "most_increased": pick(scope & (after >= threshold) & (change > _MIN_LOADING_CHANGE), 1.0),
+            "most_decreased": pick(
+                scope & in_service & (before >= threshold) & (change < -_MIN_LOADING_CHANGE), -1.0),
+        }
+    except Exception as e:  # presentation-layer extra: the card shows the max loading alone
+        logger.debug("compute_loading_evolution: read failed: %s", e)
+        return None
 
 
 def _gather_load_shed_names(action_obj: Any, content: Any) -> list[str]:

@@ -276,6 +276,7 @@ export const api = {
         lines_overloaded_after?: string[];
         lines_overloaded_after_rho?: (number | null)[];
         half_open_overloads?: Record<string, number>;
+        loading_evolution?: import('./types').LoadingEvolution | null;
         switched_branches?: string[];
         action_topology?: import('./types').ActionTopology;
         load_shedding_details?: import('./types').LoadSheddingDetail[];

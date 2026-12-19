@@ -232,6 +232,20 @@ describe('buildSessionResult — structure', () => {
         expect(out.analysis!.actions.redispatch_GEN_A.redispatch_details).toEqual(redispatch_details);
     });
 
+    it('persists loading_evolution so the viewing card keeps its N-1 → after figures on reload', () => {
+        const loading_evolution = {
+            max_line: { line: 'LINE_B', rho_before: 0.852, rho_after: 0.88 },
+            most_increased: null,
+            most_decreased: { line: 'LINE_C', rho_before: 0.9, rho_after: 0.6 },
+        };
+        const action = makeAction('Switch bus 1', { loading_evolution });
+        const out = buildSessionResult({
+            ...baseInput,
+            result: makeResult({ actions: { act_evolution: action } }),
+        });
+        expect(out.analysis!.actions.act_evolution.loading_evolution).toEqual(loading_evolution);
+    });
+
     it('serializes recommender restriction config (allowed_action_types + min_redispatch)', () => {
         const out = buildSessionResult({
             ...baseInput,

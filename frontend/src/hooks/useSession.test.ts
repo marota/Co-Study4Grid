@@ -842,6 +842,11 @@ describe('useSession — handleRestoreSession', () => {
                                 current_mw: 100.0, max_raise_mw: 40.0, max_lower_mw: 60.0,
                             },
                         ],
+                        loading_evolution: {
+                            max_line: { line: 'LINE_OL1', rho_before: 1.1, rho_after: 0.85 },
+                            most_increased: { line: 'LINE_UP', rho_before: 0.7, rho_after: 0.82 },
+                            most_decreased: null,
+                        },
                         status: {
                             is_selected: false,
                             is_suggested: true,
@@ -892,6 +897,12 @@ describe('useSession — handleRestoreSession', () => {
                 current_mw: 100.0, max_raise_mw: 40.0, max_lower_mw: 60.0,
             },
         ]);
+        // The viewing card's N-1 → after figures
+        expect(redispatch.loading_evolution).toEqual({
+            max_line: { line: 'LINE_OL1', rho_before: 1.1, rho_after: 0.85 },
+            most_increased: { line: 'LINE_UP', rho_before: 0.7, rho_after: 0.82 },
+            most_decreased: null,
+        });
     });
 
     it('preserves action status flags (selected / suggested / rejected / manually-simulated) on restore', async () => {

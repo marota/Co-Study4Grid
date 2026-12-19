@@ -528,6 +528,42 @@ class TestComputeActionMetrics:
         assert "L2" not in metrics["lines_overloaded_after"]  # not the player's fault
         assert metrics["lines_overloaded_after"] == []        # influenced overload cleared
 
+    def test_loading_evolution_reads_the_lines_of_the_max_loading(self):
+        """N-1 → after figures of the action card: its max line with its N-1
+        loading, the largest rise / drop over the lines ``max_rho`` reads — the
+        pre-existing N overload the action leaves alone (L2) is not one of them."""
+        metrics = compute_action_metrics(
+            obs=self._obs([0.5, 1.3, 0.5]),
+            obs_simu_defaut=self._obs([1.2, 1.3, 0.5]),
+            obs_simu_action=self._obs([0.8, 1.3, 0.9]),
+            info_action={"exception": None},
+            lines_overloaded_ids=[0],
+            lines_we_care_about={"L1", "L2", "L3"},
+            branches_with_limits={"L1", "L2", "L3"},
+            monitoring_factor=1.0,
+            worsening_threshold=0.02,
+        )
+        evolution = metrics["loading_evolution"]
+        assert metrics["max_rho_line"] == "L3"
+        assert evolution["max_line"] == {"line": "L3", "rho_before": pytest.approx(0.5), "rho_after": pytest.approx(0.9)}
+        assert evolution["most_increased"]["line"] == "L3"
+        assert evolution["most_decreased"] == {
+            "line": "L1", "rho_before": pytest.approx(1.2), "rho_after": pytest.approx(0.8)}
+
+    def test_no_loading_evolution_without_a_converged_action(self):
+        metrics = compute_action_metrics(
+            obs=self._obs([0.5, 0.5, 0.5]),
+            obs_simu_defaut=self._obs([0.5, 0.5, 0.5]),
+            obs_simu_action=self._obs([0.0, 0.0, 0.0]),
+            info_action={"exception": ["LF did not converge"]},
+            lines_overloaded_ids=[0],
+            lines_we_care_about={"L1", "L2", "L3"},
+            branches_with_limits={"L1", "L2", "L3"},
+            monitoring_factor=0.95,
+            worsening_threshold=0.02,
+        )
+        assert metrics["loading_evolution"] is None
+
     def test_persistent_n_overloads_empty_when_preexisting_is_influenced(self):
         """If the action MOVES the pre-existing line beyond the worsening band it
         is 'influenced' — it belongs to lines_overloaded_after, not the persistent
@@ -752,6 +788,15 @@ class TestSerializeActionResult:
         })
         assert result["lines_overloaded_after_rho"] == [1.216, None]
         assert serialize_action_result("act1", {})["lines_overloaded_after_rho"] == []
+
+    def test_carries_the_loading_evolution(self):
+        evolution = {
+            "max_line": {"line": "L1", "rho_before": 0.7, "rho_after": 0.9},
+            "most_increased": None,
+            "most_decreased": {"line": "L2", "rho_before": 1.1, "rho_after": 0.6},
+        }
+        assert serialize_action_result("act1", {"loading_evolution": evolution})["loading_evolution"] == evolution
+        assert serialize_action_result("act1", {})["loading_evolution"] is None
 
     def test_defaults_description_when_missing(self):
         result = serialize_action_result("act1", {})

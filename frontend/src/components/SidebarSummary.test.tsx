@@ -73,7 +73,7 @@ describe('SidebarSummary', () => {
         expect(onOverloadClick).toHaveBeenCalledWith('', 'LINE_X', 'contingency');
     });
 
-    it('tells each overload\'s loading before → after the contingency on hovering its percentage', () => {
+    it('shows each overload\'s loading before → after the contingency, both told on hover', () => {
         render(
             <SidebarSummary
                 {...baseProps}
@@ -82,10 +82,13 @@ describe('SidebarSummary', () => {
                 n1LinesOverloadedRhoBefore={[0.87, null]}
             />,
         );
-        expect(screen.getByTestId('sidebar-summary-overload-rho-LINE_X'))
-            .toHaveAttribute('title', 'LINE_X: 87.0% before the contingency → 121.0% after');
+        const rateX = screen.getByTestId('sidebar-summary-overload-rho-LINE_X');
+        expect(rateX).toHaveTextContent('(87.0%→121.0%)');
+        expect(rateX).toHaveAttribute('title', 'LINE_X: 87.0% before the contingency → 121.0% after');
         // N loading unknown: the percentage alone, no tooltip.
-        expect(screen.getByTestId('sidebar-summary-overload-rho-LINE_Y')).not.toHaveAttribute('title');
+        const rateY = screen.getByTestId('sidebar-summary-overload-rho-LINE_Y');
+        expect(rateY).toHaveTextContent('(97.0%)');
+        expect(rateY).not.toHaveAttribute('title');
     });
 
     it('renders the ActionFilterRings when hasActions + filters + onChange are all wired', () => {

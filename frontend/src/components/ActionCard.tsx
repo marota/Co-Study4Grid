@@ -6,16 +6,17 @@
 // This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface to help solve contigencies for a grid state under study.
 
 import React from 'react';
-import type { ActionDetail, NodeMeta, EdgeMeta } from '../types';
+import type { ActionDetail, NodeMeta, EdgeMeta, LoadingChange } from '../types';
 import type { ModelDescriptor } from '../api';
 import { colors, radius, text } from '../styles/tokens';
 import { clampRedispatchDelta, redispatchTotal } from '../utils/injectionActions';
 import { ACTION_TYPE_LABELS, OVERFLOW_ANALYSIS_ORIGIN, classifyActionTypes, type ActionTypeKind } from '../utils/actionTypes';
 import { collectActionTargets, groupTitleTargets, humanizeIds, type ActionLocation, type ActionTarget } from '../utils/actionLabels';
 import { overloadsAfterAction, overloadsTooltip } from '../utils/overloadsAfter';
+import { LOADING_EVOLUTION_THRESHOLD, formatLoading, loadingChangeTooltip, loadingEvolutionView } from '../utils/loadingEvolution';
 import { SeverityIcon, type SeverityKind } from './SeverityIcon';
 import { ActionTypeIcon } from './ActionTypeIcon';
-import { Glyph } from './Glyph';
+import { Glyph, type GlyphKind } from './Glyph';
 import CopyIdButton from './CopyIdButton';
 
 interface ActionCardProps {
@@ -71,10 +72,14 @@ const linkStyle: React.CSSProperties = {
 const TIPS = {
     maxLoading: 'Max loading — the highest line loading in the network after this action',
     stillMax: 'The line the contingency overloads is still the most loaded line after this action',
+    stillMaxWasMost: 'The line the contingency overloads is still the most loaded line after this action — it was already the most loaded before it (N-1 state)',
     after: 'Loading after this action of the lines the contingency overloads',
     halfOpen: 'Line open at one end — this loading is the line\'s capacitive charging current (reactive power, the MVAr shown), not real power flow. The line carries no active power (the diagrams show 0).',
     location: 'Where the action acts',
     tapStart: 'Tap start — the phase shifter\'s tap before the action (N state)',
+    wasMost: 'Was the most loaded of the lines the contingency overloads, before this action (N-1 state)',
+    rise: `Largest rise — of the lines this action leaves at or above ${LOADING_EVOLUTION_THRESHOLD * 100}%, the one whose loading rose the most`,
+    drop: `Largest drop — of the lines at or above ${LOADING_EVOLUTION_THRESHOLD * 100}% before this action (N-1 state), the one whose loading fell the most (a line the action opens is not counted)`,
 };
 
 /** Kinds the injection details name even when the id / description do not
@@ -213,13 +218,26 @@ const ActionCard: React.FC<ActionCardProps> = ({
     // One loading figure — the rate, then the line — read the same way in
     // the max-loading row and the overloads-after row. Its parts are flex
     // items of the row, so a narrow card wraps between them, never inside.
-    const loadingFigure = (rho: number, line: string, tone: string, halfOpenNote = true): React.ReactNode => {
+    // With the line's N-1 loading (`before`, the viewing card), the rate
+    // reads ``before → after``.
+    const loadingFigure = (rho: number, line: string, tone: string, halfOpenNote = true, before: number | null = null): React.ReactNode => {
         // A line the action left open at one end shows a non-zero loading
         // that is pure capacitive charging current (the diagrams show p = 0).
         const reactiveMvar = halfOpenNote ? details.half_open_overloads?.[line] : undefined;
+        const rate = <strong style={{ color: tone, whiteSpace: 'nowrap' }}>{(rho * 100).toFixed(1)}%</strong>;
         return (
             <>
-                <strong style={{ color: tone, whiteSpace: 'nowrap' }}>{(rho * 100).toFixed(1)}%</strong>
+                {before == null ? rate : (
+                    <span
+                        data-testid={`action-card-${id}-change-${line}`}
+                        title={loadingChangeTooltip(displayName(line), before, rho)}
+                        style={{ whiteSpace: 'nowrap', cursor: 'help' }}
+                    >
+                        <span style={{ color: colors.textTertiary }}>{formatLoading(before)}</span>
+                        <span aria-hidden style={{ color: colors.textTertiary, margin: '0 3px' }}>→</span>
+                        {rate}
+                    </span>
+                )}
                 <button
                     style={{
                         ...linkStyle, color: colors.textSecondary, textDecoration: 'underline dotted',
@@ -262,6 +280,37 @@ const ActionCard: React.FC<ActionCardProps> = ({
     // loading are on hover.
     const stillOverloaded = overloadsAfterAction(details, linesOverloaded, monitoringFactor);
     const stillOverloadedTip = stillOverloaded.length > 1 ? overloadsTooltip(stillOverloaded, displayName) : '';
+
+    // The viewing card's N-1 → after figures (utils/loadingEvolution): each
+    // row it shows reads ``before → after``; the contingency's overload that
+    // was the most loaded, the largest rise and the largest drop are marked
+    // by a pictogram in front of their row's figure — its meaning on hover —
+    // or get a row of their own when no row shows their line.
+    const evolution = loadingEvolutionView(details, linesOverloaded);
+    const before = (line: string) => (isViewing ? evolution.before(line) : null);
+    const shownLines = new Set([details.max_rho_line, ...otherOverloads.map(o => o.line)].filter(Boolean));
+    const ownRows = ([['rise', evolution.rise], ['drop', evolution.drop]] as const)
+        .filter((r): r is readonly ['rise' | 'drop', LoadingChange & { rho_after: number }] =>
+            r[1] != null && r[1].rho_after != null && !shownLines.has(r[1].line));
+    const trendColor = { rise: colors.warningStrong, drop: colors.success };
+    const marker = (key: string, kind: GlyphKind, tip: string, color: string = colors.textSecondary): React.ReactNode => (
+        <span key={key} data-testid={`action-card-${id}-${key}`} title={tip} aria-label={tip} role="img"
+            style={{ display: 'inline-flex', color, cursor: 'help', lineHeight: 0 }}>
+            <Glyph kind={kind} size={12} />
+        </span>
+    );
+    // On the max row, a contingency overload still the most loaded: the
+    // crown when it was the most loaded before too, else the overload's
+    // peak-line pictogram.
+    const evolutionMarkers = (line: string, isMaxRow = false): React.ReactNode[] => [
+        ...(isMaxRow && maxIsOverload
+            ? [line === evolution.worstOverload
+                ? marker('still-max', 'crown', TIPS.stillMaxWasMost)
+                : marker('still-max', 'after', TIPS.stillMax)]
+            : line === evolution.worstOverload ? [marker('was-most', 'crown', TIPS.wasMost)] : []),
+        ...(line === evolution.rise?.line ? [marker('rise-mark', 'rise', TIPS.rise, trendColor.rise)] : []),
+        ...(line === evolution.drop?.line ? [marker('drop-mark', 'drop', TIPS.drop, trendColor.drop)] : []),
+    ];
 
     // The SLD chip of a voltage level the action acts on or sits in. Only the
     // viewing (unfolded) card shows them — that is where the operator goes on
@@ -431,16 +480,10 @@ const ActionCard: React.FC<ActionCardProps> = ({
                         {details.max_rho != null ? (
                             <span title={TIPS.maxLoading} style={{ ...figureRowStyle, flex: '1 1 auto', color: colors.textSecondary }}>
                                 <Glyph kind="gauge" />
+                                {isViewing && details.max_rho_line && evolutionMarkers(details.max_rho_line, true)}
                                 {details.max_rho_line
-                                    ? loadingFigure(details.max_rho, details.max_rho_line, sc.border, maxIsOverload)
+                                    ? loadingFigure(details.max_rho, details.max_rho_line, sc.border, maxIsOverload, before(details.max_rho_line))
                                     : <strong style={{ color: sc.border }}>{maxRhoPct}%</strong>}
-                                {isViewing && maxIsOverload && (
-                                    <span
-                                        data-testid={`action-card-${id}-still-max`}
-                                        title={TIPS.stillMax}
-                                        style={{ fontSize: text.xs, fontStyle: 'italic', color: colors.textTertiary, whiteSpace: 'nowrap' }}
-                                    >still the most loaded</span>
-                                )}
                             </span>
                         ) : (
                             <span style={{ color: colors.textTertiary }}>No loading metric</span>
@@ -473,12 +516,25 @@ const ActionCard: React.FC<ActionCardProps> = ({
                                     ? '—'
                                     : otherOverloads.map((o, i) => (
                                         <span key={i} style={figureRowStyle}>
-                                            {loadingFigure(o.rho, o.line, severityColors[severityOf(o.rho)].border)}
+                                            {evolutionMarkers(o.line)}
+                                            {loadingFigure(o.rho, o.line, severityColors[severityOf(o.rho)].border, true, before(o.line))}
                                         </span>
                                     ))}
                             </div>
                         </div>
                     )}
+                    {/* The largest rise / drop, when no row above shows their line. */}
+                    {isViewing && ownRows.map(([kind, change]) => (
+                        <div key={kind} data-testid={`action-card-${id}-${kind}`} style={{ display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
+                            <span title={TIPS[kind]} aria-label={TIPS[kind]} role="img"
+                                style={{ display: 'inline-flex', color: trendColor[kind], marginTop: '2px' }}>
+                                <Glyph kind={kind} />
+                            </span>
+                            <span style={figureRowStyle}>
+                                {loadingFigure(change.rho_after, change.line, severityColors[severityOf(change.rho_after)].border, true, change.rho_before)}
+                            </span>
+                        </div>
+                    ))}
                 </div>
 
                 {/* Fault states (divergent / islanded) are primary signals

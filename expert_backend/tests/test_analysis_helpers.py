@@ -215,6 +215,98 @@ class TestComputeLinesOverloadedAfterRho:
         assert action_enrichment.compute_lines_overloaded_after_rho(["A"], Broken(), 0.95) == [None]
 
 
+class TestComputeLoadingEvolution:
+    """The action card's N-1 → after-action figures."""
+
+    @staticmethod
+    def _obs(names, rho, line_status=None):
+        obs = SimpleNamespace(name_line=np.array(names), rho=np.array(rho, dtype=float))
+        if line_status is not None:
+            obs.line_status = np.array(line_status, dtype=bool)
+        return obs
+
+    @staticmethod
+    def _change(line, before, after):
+        return {"line": line, "rho_before": pytest.approx(before), "rho_after": pytest.approx(after)}
+
+    def test_max_line_rise_and_drop_on_the_cards_scale(self):
+        names = ["OVL", "UP", "UP_LOW", "DOWN", "DOWN_LOW"]
+        before = self._obs(names, [1.20, 0.70, 0.10, 0.90, 0.60])
+        after = self._obs(names, [0.85, 0.90, 0.70, 0.50, 0.10])
+        out = action_enrichment.compute_loading_evolution(before, after, "UP", monitoring_factor=1.0)
+        assert out["max_line"] == self._change("UP", 0.70, 0.90)
+        # UP_LOW rises more (+60) but stays under 80 % after the action.
+        assert out["most_increased"] == self._change("UP", 0.70, 0.90)
+        # DOWN_LOW falls more (−50) but was under 80 % in N-1; OVL falls −35, DOWN −40.
+        assert out["most_decreased"] == self._change("DOWN", 0.90, 0.50)
+
+    def test_scaled_by_the_monitoring_factor_and_threshold_on_that_scale(self):
+        before = self._obs(["A", "B"], [0.80, 1.0])
+        after = self._obs(["A", "B"], [1.0, 0.82])
+        out = action_enrichment.compute_loading_evolution(before, after, "A", monitoring_factor=0.95)
+        # A ends at 95 % (≥ 80 %) after a rise from 76 %; B was at 95 % in N-1.
+        assert out["most_increased"] == self._change("A", 0.76, 0.95)
+        assert out["most_decreased"] == self._change("B", 0.95, 0.779)
+
+    def test_only_the_monitored_lines_take_part(self):
+        names = ["MON", "NOT_MON"]
+        before = self._obs(names, [0.85, 0.90])
+        after = self._obs(names, [0.95, 1.40])
+        out = action_enrichment.compute_loading_evolution(
+            before, after, "MON", monitoring_factor=1.0, monitored={"MON"})
+        assert out["most_increased"]["line"] == "MON"
+        assert out["most_decreased"] is None
+
+    def test_a_line_the_action_opens_is_not_relieved(self):
+        names = ["CUT", "RELIEVED"]
+        before = self._obs(names, [1.10, 0.85])
+        after = self._obs(names, [0.0, 0.75], line_status=[False, True])
+        out = action_enrichment.compute_loading_evolution(before, after, "RELIEVED", monitoring_factor=1.0)
+        assert out["most_decreased"] == self._change("RELIEVED", 0.85, 0.75)
+
+    def test_no_rise_or_drop_when_nothing_moves_past_a_tenth_of_a_point(self):
+        before = self._obs(["A"], [0.9])
+        after = self._obs(["A"], [0.9005])
+        out = action_enrichment.compute_loading_evolution(before, after, "A", monitoring_factor=1.0)
+        assert out["most_increased"] is None
+        assert out["most_decreased"] is None
+        assert out["max_line"] == self._change("A", 0.9, 0.9005)
+
+    def test_lines_matched_by_name_when_the_orders_differ(self):
+        before = self._obs(["B", "A"], [0.5, 0.9])
+        after = self._obs(["A", "B"], [0.6, 0.95])
+        out = action_enrichment.compute_loading_evolution(before, after, "B", monitoring_factor=1.0)
+        assert out["max_line"] == self._change("B", 0.5, 0.95)
+        assert out["most_decreased"] == self._change("A", 0.9, 0.6)
+
+    def test_unknown_max_line_and_non_finite_loadings(self):
+        before = self._obs(["A", "B"], [float("nan"), 0.9])
+        after = self._obs(["A", "B"], [1.5, 0.95])
+        out = action_enrichment.compute_loading_evolution(before, after, "N/A", monitoring_factor=1.0)
+        assert out["max_line"] is None
+        # A has no N-1 loading: it is neither a rise nor a drop.
+        assert out["most_increased"] == self._change("B", 0.9, 0.95)
+
+    def test_missing_or_unreadable_observation_gives_none(self):
+        obs = self._obs(["A"], [0.9])
+        assert action_enrichment.compute_loading_evolution(None, obs, "A", 0.95) is None
+        assert action_enrichment.compute_loading_evolution(obs, None, "A", 0.95) is None
+        assert action_enrichment.compute_loading_evolution(obs, MagicMock(), "A", 0.95) is None
+
+
+class TestMonitoredLineNames:
+    def test_monitored_lines_with_a_permanent_limit(self):
+        def params(_obs):
+            return ["A", "B", "C"], {"B", "C", "D"}
+        assert action_enrichment.monitored_line_names(object(), params) == {"B", "C"}
+
+    def test_no_observation_or_failure_means_every_line(self):
+        def broken(_obs):
+            raise RuntimeError("no limits")
+        assert action_enrichment.monitored_line_names(None, broken) is None
+        assert action_enrichment.monitored_line_names(object(), broken) is None
+
+
 class TestComputeLinesOverloadedAfter:
     def test_raw_loa_is_returned_as_list_when_present(self):
         out = action_enrichment.compute_lines_overloaded_after(
