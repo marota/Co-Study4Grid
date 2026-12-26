@@ -297,7 +297,9 @@ export const usePanZoom = (
             }
             // Zoom-adaptive halo width: thin when zoomed in, growing toward a
             // prominent marker when zoomed out (smooth, no tier snap). Cheap —
-            // only writes the var when the rounded px value actually changes.
+            // only writes the var when the rounded px value actually changes,
+            // and App.css hands it down to the halos alone (`@property`):
+            // inherited, it restyled the whole diagram.
             const haloW = computeHaloWidthPx(vb, orig);
             if (haloW !== currentHaloWRef.current && container.style) {
                 currentHaloWRef.current = haloW;
@@ -394,8 +396,11 @@ export const usePanZoom = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [initialViewBox]);
 
-    // Sync from initialViewBox (diagram load or programmatic reset)
-    useEffect(() => {
+    // Sync from initialViewBox (diagram load or programmatic reset). BEFORE
+    // paint, as the views its callers restore over it: from a passive effect,
+    // the browser first draws the new diagram whole, then again as framed —
+    // over a second for nothing on a large grid.
+    useLayoutEffect(() => {
         if (initialViewBox) {
             // Store the full-extent viewBox for zoom tier calculation.
             // Only update on diagram load (when initialViewBox object identity changes),

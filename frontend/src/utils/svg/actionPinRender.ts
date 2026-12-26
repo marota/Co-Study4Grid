@@ -201,11 +201,19 @@ export const computePinScale = (
     return { effectiveR, scale: effectiveR / baseR };
 };
 
+/**
+ * The pin layers of an SVG, appended to its root: only the root's children are
+ * looked at. A selector would go through the whole diagram — 100 000 elements on
+ * a large grid — at every click on a card.
+ */
+const pinLayers = (svg: ParentNode): Element[] =>
+    Array.from(svg.children).filter(el => el.classList.contains('nad-action-overview-pins'));
+
 export const rescaleActionOverviewPins = (container: HTMLElement | null) => {
     if (!container) return;
     const svg = container.querySelector('svg') as SVGSVGElement | null;
     if (!svg) return;
-    const layer = svg.querySelector('.nad-action-overview-pins');
+    const [layer] = pinLayers(svg);
     if (!layer) return;
 
     performance.mark('aod:rescalePins:start');
@@ -600,8 +608,8 @@ const renderUnsimulatedPin = (
  * pins in its live N-1 SVG, which the action-variant fast path and the Geo
  * view clone: their copies start without them.
  */
-export const removeActionPinLayers = (root: ParentNode) => {
-    root.querySelectorAll('.nad-action-overview-pins').forEach(el => el.remove());
+export const removeActionPinLayers = (svg: ParentNode) => {
+    pinLayers(svg).forEach(el => el.remove());
 };
 
 export const applyActionOverviewPins = (

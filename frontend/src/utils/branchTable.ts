@@ -6,10 +6,14 @@
 // This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface to help solve contigencies for a grid state under study.
 
 /**
- * The action card's *Table* (`components/BranchTablePanel`), pure: which
- * branches its filters keep, in which order, and the CSV of what it shows.
- * Its payload types live here too (`types.ts` is at its size ceiling).
+ * The *Flows* view of the state tables (`components/FlowsTable`): every
+ * branch, its active flow and its loading in the state on view — beside the
+ * state it is compared with, and the changes, when there is one.
  */
+
+import { amplitude, byAmplitude, foldText, type CsvColumn, type DataColumn, type TableSpec } from './dataTable';
+import { END_CSV, endColumns, endOptions, endVoltages, kvColumn, type EndPlaces } from './placeColumns';
+import { comparedColumns, stateNames, type StateTableData } from './stateTables';
 
 /** A branch's connection: every end connected, none, or some only. */
 export type BranchStatus = 'closed' | 'open' | 'half';
@@ -28,323 +32,114 @@ export const BRANCH_KINDS: Record<BranchKind, { label: string; one: string; plur
     dangling: { label: 'Boundary line', one: 'boundary line', plural: 'boundary lines', tag: 'Bnd', tip: 'Boundary (dangling) line — its end 2 is the boundary, often the border with a neighbouring grid' },
     hvdc: { label: 'HVDC line', one: 'HVDC line', plural: 'HVDC lines', tag: 'HVDC', tip: 'HVDC line between its converter stations — no current limit, so no loading' },
 };
+const KIND_ORDER = Object.keys(BRANCH_KINDS) as BranchKind[];
 
 /**
- * One branch of an action's table (`/api/action-branch-table`, the card's
- * *Table*): before = the contingency state (N-1), after = the action's.
- * `p_*` is the active power at end 1 in MW, positive from end 1 to end 2;
- * `p_delta` the Impacts view's terminal-aware change (positive: the flow
- * grows in its main direction). `loading_*` is the larger end's, in % of
- * its permanent limit (null without one); `loading_delta` in points.
+ * One branch. `p_*` is the active power at end 1 in MW, positive from end 1
+ * to end 2; `p_delta` the Impacts view's terminal-aware change (positive:
+ * the flow grows in its main direction). `loading_*` is the larger end's, in
+ * % of its permanent limit (null without one); `loading_delta` in points.
+ * Without a state to compare with, `*_before` and `*_delta` are null.
  */
-export interface BranchTableRow {
+export interface BranchTableRow extends EndPlaces {
     id: string;
     name: string;
     kind: BranchKind;
-    vl1: string;
-    vl2: string;
-    vl1_name: string;
-    vl2_name: string;
-    kv1: number | null;
-    kv2: number | null;
-    /** RTE region of each end (the Context tab's region mesh only). */
-    region1: string | null;
-    region2: string | null;
-    /** ISO country code of each end. */
-    country1: string | null;
-    country2: string | null;
     p_before: number | null;
     p_after: number | null;
     p_delta: number | null;
     loading_before: number | null;
     loading_after: number | null;
     loading_delta: number | null;
-    status_before: BranchStatus;
+    status_before: BranchStatus | null;
     status_after: BranchStatus;
-    /** A 3-winding transformer's third leg. */
-    vl3?: string;
-    vl3_name?: string;
-    kv3?: number | null;
 }
 
-/** `/api/action-branch-table` — every branch of the network, N-1 → action. */
-export interface BranchTableData {
-    action_id: string;
-    /** The contingency the N-1 state disconnects (ids). */
-    contingency: string[];
-    /** The Context tab's zone mesh; null without a zoning. */
-    zone_mesh: 'region' | 'country' | null;
-    /** ISO code → country name, for the codes the rows use. */
-    countries: Record<string, string>;
-    lf_converged: boolean;
-    lf_status: string;
-    non_convergence: string | null;
-    rows: BranchTableRow[];
-}
-
-/** The figures a row gives — each column a threshold can filter. */
-export type BranchValueKey =
-    | 'p_before' | 'p_after' | 'p_delta'
-    | 'loading_before' | 'loading_after' | 'loading_delta';
-
-export const BRANCH_VALUE_KEYS: readonly BranchValueKey[] = [
-    'p_before', 'p_after', 'p_delta', 'loading_before', 'loading_after', 'loading_delta',
-];
-
-export type BranchSortKey =
-    | 'name' | 'kind' | 'kv'
-    | 'vl1_name' | 'region1' | 'country1'
-    | 'vl2_name' | 'region2' | 'country2'
-    | BranchValueKey;
-
-export interface BranchSort {
-    key: BranchSortKey;
-    dir: 'asc' | 'desc';
-}
-
-/** Each opening starts on the largest loading changes, whatever their sign. */
-export const DEFAULT_BRANCH_SORT: BranchSort = { key: 'loading_delta', dir: 'desc' };
-
-/** The text columns a filter typed under their header searches. */
-export type BranchTextKey = 'name' | 'vl1_name' | 'vl2_name';
-/** The zone columns a value picker under their header filters. */
-export type BranchZoneKey = 'region1' | 'region2' | 'country1' | 'country2';
-
-/** Each column's filter — under its own header. */
-export interface BranchTableFilters {
-    /** Words the column must all contain: the branch's name or id, an end's
-     *  substation name or voltage-level id. */
-    text: Partial<Record<BranchTextKey, string>>;
-    /** Branch kinds (the Type column); [] = all. */
-    kinds: BranchKind[];
-    /** Nominal voltages (kV) — the kV column lists both ends: a branch with
-     *  either end at one stays; [] = all. */
-    voltages: number[];
-    /** The regions / countries picked under each end's column; [] = all. */
-    zones: Partial<Record<BranchZoneKey, string[]>>;
-    /** An end's filter (substation, region, country) keeps a branch when
-     *  either end matches it, whichever end's column it is set under — the
-     *  end numbering is the branch's own orientation, not a geography. */
-    eitherEnd: boolean;
-    /** Only the branches whose two ends are in different countries. */
-    crossBorder: boolean;
-    /** The threshold typed under each figure's header (see `parseThreshold`). */
-    thresholds: Partial<Record<BranchValueKey, string>>;
-}
-
-export const DEFAULT_BRANCH_FILTERS: BranchTableFilters = {
-    text: {}, kinds: [], voltages: [], zones: {}, eitherEnd: false, crossBorder: false, thresholds: {},
+const TIPS = {
+    flow: 'Active power at end 1, in MW — the arrow gives its direction: → from end 1 to end 2, ← from end 2 to end 1',
+    flowDelta: 'Change of the flow in its main direction (as the diagrams\' Impacts view): positive, the flow grows; negative, it shrinks. A flow that reverses changes by the sum of both. Sorted by amplitude',
+    loading: 'Loading of the more loaded end, in % of its permanent current limit — none without a limit',
+    loadingDelta: 'Change of the loading, in percentage points. Sorted by amplitude',
 };
 
-/** How a typed threshold compares a figure. */
-export interface Threshold {
-    /** `abs`: |v| ≥ value; `ge`: v ≥ value; `le`: v ≤ -value; `below`: |v| < value. */
-    op: 'abs' | 'ge' | 'le' | 'below';
-    value: number;
-}
+/** The Type column, for the tables of branches and of consigned circuits. */
+export const kindColumn = <Row extends { kind: BranchKind }>(tip: string): DataColumn<Row> => ({
+    key: 'kind', label: 'Type', tip, width: 58, noun: 'type',
+    sortValue: r => BRANCH_KINDS[r.kind]?.label ?? r.kind,
+    filter: {
+        kind: 'pick', of: r => [r.kind], label: k => BRANCH_KINDS[k as BranchKind]?.label ?? k,
+        order: (a, b) => KIND_ORDER.indexOf(a as BranchKind) - KIND_ORDER.indexOf(b as BranchKind),
+    },
+});
 
-/**
- * A threshold as typed: `50` keeps |v| ≥ 50 (an amplitude, either sign),
- * `+5` keeps v ≥ 5 (a rise, a flow from end 1 to end 2), `-5` keeps
- * v ≤ -5, `<20` keeps |v| < 20; `≥` / `>=` are read as nothing, a decimal
- * comma as a point. `null` when empty, `'invalid'` when not a number.
- */
-export const parseThreshold = (raw: string | undefined): Threshold | null | 'invalid' => {
-    const text = (raw ?? '').trim().replace(/\s+/g, '').replace(',', '.').replace('−', '-');
-    if (!text) return null;
-    const match = /^(<|>=|≥|\+|-)?(\d+(?:\.\d*)?|\.\d+)$/.exec(text);
-    if (!match) return 'invalid';
-    const value = Number(match[2]);
-    const op = match[1] === '+' ? 'ge' : match[1] === '-' ? 'le' : match[1] === '<' ? 'below' : 'abs';
-    return { op, value };
-};
-
-const passes = (v: number | null, t: Threshold): boolean => {
-    if (v == null) return false;
-    switch (t.op) {
-        case 'ge': return v >= t.value;
-        case 'le': return v <= -t.value;
-        case 'below': return Math.abs(v) < t.value;
-        default: return Math.abs(v) >= t.value;
-    }
-};
-
-/** Lower case, accents off: `Échalas` is found by `echalas`. */
-export const foldText = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-
-const words = (raw: string | undefined): string[] => foldText(raw ?? '').split(/\s+/).filter(Boolean);
-
-/** What a text column's filter searches: the shown name and its id. */
-const textOf = (r: BranchTableRow, key: BranchTextKey): string => foldText(
-    key === 'name' ? `${r.name} ${r.id}`
-        : key === 'vl1_name' ? `${r.vl1_name} ${r.vl1}`
-            : `${r.vl2_name} ${r.vl2} ${r.vl3_name ?? ''} ${r.vl3 ?? ''}`);
-
-/** The nominal voltages of a branch's ends (a 3-winding transformer's three). */
-export const endVoltages = (r: BranchTableRow): number[] =>
-    [r.kv1, r.kv2, r.kv3].filter((v): v is number => v != null);
-
-/** The same column at the branch's other end. */
-const OTHER_END: Record<string, string> = {
-    vl1_name: 'vl2_name', vl2_name: 'vl1_name', region1: 'region2', region2: 'region1', country1: 'country2', country2: 'country1',
-};
-
-/** The rows every filter keeps. An invalid threshold filters nothing. */
-export const filterBranchRows = (rows: readonly BranchTableRow[], filters: BranchTableFilters): BranchTableRow[] => {
-    const tests: ((r: BranchTableRow) => boolean)[] = [];
-    for (const key of ['name', 'vl1_name', 'vl2_name'] as const) {
-        const needed = words(filters.text[key]);
-        if (!needed.length) continue;
-        const match = (k: BranchTextKey) => (r: BranchTableRow) => { const t = textOf(r, k); return needed.every(w => t.includes(w)); };
-        const own = match(key);
-        const other = key === 'name' || !filters.eitherEnd ? null : match(OTHER_END[key] as BranchTextKey);
-        tests.push(other ? r => own(r) || other(r) : own);
-    }
-    for (const key of ['region1', 'region2', 'country1', 'country2'] as const) {
-        const picked = filters.zones[key] ?? [];
-        if (!picked.length) continue;
-        const other = OTHER_END[key] as BranchZoneKey;
-        tests.push(r => (r[key] != null && picked.includes(r[key]))
-            || (filters.eitherEnd && r[other] != null && picked.includes(r[other])));
-    }
-    if (filters.kinds.length) {
-        tests.push(r => filters.kinds.includes(r.kind));
-    }
-    if (filters.voltages.length) {
-        tests.push(r => endVoltages(r).some(v => filters.voltages.includes(v)));
-    }
-    if (filters.crossBorder) {
-        tests.push(r => r.country1 != null && r.country2 != null && r.country1 !== r.country2);
-    }
-    for (const key of BRANCH_VALUE_KEYS) {
-        const t = parseThreshold(filters.thresholds[key]);
-        if (t && t !== 'invalid') tests.push(r => passes(r[key], t));
-    }
-    return rows.filter(r => tests.every(test => test(r)));
-};
-
-/** What a column sorts by: flows and changes by their amplitude (the sign
- *  is a direction), loadings by value, the rest by text. */
-const sortValue = (r: BranchTableRow, key: BranchSortKey): number | string | null => {
-    switch (key) {
-        case 'name': return foldText(r.name);
-        case 'kind': return BRANCH_KINDS[r.kind]?.label ?? r.kind;
-        case 'kv': { const kv = endVoltages(r); return kv.length ? Math.max(...kv) : null; }
-        case 'vl1_name': case 'vl2_name': return foldText(r[key]);
-        case 'region1': case 'region2': case 'country1': case 'country2': return r[key];
-        case 'loading_before': case 'loading_after': return r[key];
-        default: return r[key] == null ? null : Math.abs(r[key] as number);
-    }
-};
-
-/** The first click on a figure sorts the largest first, on a text A → Z. */
-export const defaultSortDir = (key: BranchSortKey): 'asc' | 'desc' =>
-    (BRANCH_VALUE_KEYS as readonly string[]).includes(key) || key === 'kv' ? 'desc' : 'asc';
-
-const absOrNull = (v: number | null): number => (v == null ? -1 : Math.abs(v));
-
-/** Sorted (a copy); rows without the figure stay last either way, the
- *  largest loading change then the largest flow change break a tie. */
-export const sortBranchRows = (rows: readonly BranchTableRow[], sort: BranchSort): BranchTableRow[] => {
-    const sign = sort.dir === 'asc' ? 1 : -1;
-    return [...rows].sort((a, b) => {
-        const va = sortValue(a, sort.key);
-        const vb = sortValue(b, sort.key);
-        if (va == null || vb == null) {
-            if (va != null) return -1;
-            if (vb != null) return 1;
-        } else if (va !== vb) {
-            return (typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb))) * sign;
-        }
-        return absOrNull(b.loading_delta) - absOrNull(a.loading_delta)
-            || absOrNull(b.p_delta) - absOrNull(a.p_delta)
-            || a.name.localeCompare(b.name);
+/** What the *Flows* table declares, for the state `data` reads. */
+export const branchTable = (data: StateTableData<BranchTableRow>): TableSpec<BranchTableRow> => {
+    const names = stateNames(data);
+    const compared = comparedColumns(names);
+    const before = names.before ?? '';
+    const alone = names.before == null;
+    const flowGroup = alone ? undefined : { label: 'Active flow (MW)', tip: TIPS.flow };
+    const loadingGroup = alone ? undefined : { label: 'Loading', tip: TIPS.loading };
+    const flow = (key: 'p_before' | 'p_after' | 'p_delta', label: string, noun: string): DataColumn<BranchTableRow> => ({
+        key, label, noun, group: flowGroup, numeric: true, largestFirst: true,
+        tip: key === 'p_delta' ? TIPS.flowDelta : TIPS.flow,
+        width: key === 'p_delta' ? 90 : 78,
+        sortValue: r => amplitude(r[key]),
+        filter: { kind: 'threshold', of: r => r[key], placeholder: key === 'p_delta' ? '≥ |Δ|' : '≥ MW' },
     });
-};
-
-export interface FacetOption<T> {
-    value: T;
-    /** Branches with that value in the column. */
-    count: number;
-}
-
-const byCount = <T extends number | string>(counts: Map<T, number>): FacetOption<T>[] =>
-    [...counts.entries()]
-        .map(([value, count]) => ({ value, count }))
-        .sort((x, y) => (typeof x.value === 'number' && typeof y.value === 'number'
-            ? y.value - x.value
-            : String(x.value).localeCompare(String(y.value))));
-
-/** The nominal voltages of the rows' ends, highest first, with how many
- *  branches have an end at each (a transformer counts at both). */
-export const voltageOptions = (rows: readonly BranchTableRow[]): FacetOption<number>[] => {
-    const counts = new Map<number, number>();
-    for (const r of rows) {
-        for (const v of new Set(endVoltages(r))) counts.set(v, (counts.get(v) ?? 0) + 1);
-    }
-    return byCount(counts);
-};
-
-/** The values a zone column takes, A → Z, with how many branches show
- *  each — at either end with `eitherEnd` (what its filter then matches). */
-export const zoneOptions = (rows: readonly BranchTableRow[], key: BranchZoneKey, eitherEnd = false): FacetOption<string>[] => {
-    const other = OTHER_END[key] as BranchZoneKey;
-    const counts = new Map<string, number>();
-    for (const r of rows) {
-        const values = eitherEnd && r[other] !== r[key] ? [r[key], r[other]] : [r[key]];
-        for (const v of values) {
-            if (v != null) counts.set(v, (counts.get(v) ?? 0) + 1);
-        }
-    }
-    return byCount(counts);
-};
-
-/** The kinds the rows hold, in `BRANCH_KINDS` order, with their counts. */
-export const kindCounts = (rows: readonly BranchTableRow[]): FacetOption<BranchKind>[] => {
-    const counts = new Map<BranchKind, number>();
-    for (const r of rows) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
-    return (Object.keys(BRANCH_KINDS) as BranchKind[])
-        .filter(k => counts.has(k))
-        .map(k => ({ value: k, count: counts.get(k) ?? 0 }));
+    const loading = (key: 'loading_before' | 'loading_after' | 'loading_delta', label: string, noun: string): DataColumn<BranchTableRow> => ({
+        key, label, noun, group: loadingGroup, numeric: true, largestFirst: true,
+        tip: key === 'loading_delta' ? TIPS.loadingDelta : TIPS.loading,
+        width: key === 'loading_delta' ? 90 : 74,
+        sortValue: r => (key === 'loading_delta' ? amplitude(r[key]) : r[key]),
+        filter: { kind: 'threshold', of: r => r[key], placeholder: key === 'loading_delta' ? '≥ |Δ|' : '≥ %' },
+    });
+    const csv = (header: string, of: (r: BranchTableRow) => string | number | null): CsvColumn<BranchTableRow> => [header, of];
+    const ends = endColumns(data);
+    return {
+        columns: [
+            {
+                key: 'name', label: 'Branch', tip: 'Its name', noun: 'name', width: 200,
+                sortValue: r => foldText(r.name),
+                filter: { kind: 'text', of: r => `${r.name} ${r.id}`, placeholder: 'Name or id…' },
+            },
+            kindColumn('Kind of branch'),
+            kvColumn(endVoltages, 'Nominal voltage of its ends'),
+            ...ends,
+            ...compared(flow('p_before', before, `|flow| ${before}`)),
+            flow('p_after', alone ? 'Flow (MW)' : names.after, alone ? '|flow|' : `|flow| ${names.after}`),
+            ...compared(flow('p_delta', 'Δ', '|Δ flow|')),
+            ...compared(loading('loading_before', before, `loading ${before}`)),
+            loading('loading_after', alone ? 'Loading' : names.after, alone ? 'loading' : `loading ${names.after}`),
+            ...compared(loading('loading_delta', 'Δ pt', '|Δ loading|')),
+        ],
+        options: endOptions(ends),
+        // A state opens on its most loaded branches, an action on what it
+        // changes the most, whatever the sign.
+        defaultSort: { key: data.state === 'action' ? 'loading_delta' : 'loading_after', dir: 'desc' },
+        tieBreak: (a, b) => byAmplitude(a.loading_delta, b.loading_delta)
+            || byAmplitude(a.p_delta, b.p_delta)
+            || a.name.localeCompare(b.name),
+        csv: [
+            csv('id', r => r.id), csv('name', r => r.name), csv('kind', r => r.kind),
+            ...END_CSV,
+            csv('end3_voltage_level', r => r.vl3 ?? null), csv('end3_name', r => r.vl3_name ?? null), csv('end3_kv', r => r.kv3 ?? null),
+            ...compared(csv(`p_${names.csvBefore}_mw`, r => r.p_before)),
+            csv(`p_${names.csvAfter}_mw`, r => r.p_after),
+            ...compared(csv('p_delta_mw', r => r.p_delta), csv(`loading_${names.csvBefore}_pct`, r => r.loading_before)),
+            csv(`loading_${names.csvAfter}_pct`, r => r.loading_after),
+            ...compared(csv('loading_delta_pt', r => r.loading_delta), csv(`status_${names.csvBefore}`, r => r.status_before)),
+            csv(`status_${names.csvAfter}`, r => r.status_after),
+        ],
+    };
 };
 
 /** `9 lines · 2 transformers` — the rows by kind. */
-export const kindSummary = (rows: readonly BranchTableRow[]): string =>
-    kindCounts(rows).map(({ value, count }) =>
-        `${count.toLocaleString('en')} ${count === 1 ? BRANCH_KINDS[value].one : BRANCH_KINDS[value].plural}`,
-    ).join(' · ');
-
-/** How many column filters are on (a threshold that parses, a picker with
- *  a value, a text with a word — one each), and Cross-border. */
-export const activeFilterCount = (filters: BranchTableFilters): number =>
-    Object.values(filters.text).filter(t => words(t).length > 0).length
-    + (filters.kinds.length ? 1 : 0)
-    + (filters.voltages.length ? 1 : 0)
-    + Object.values(filters.zones).filter(z => (z ?? []).length > 0).length
-    + (filters.crossBorder ? 1 : 0)
-    + BRANCH_VALUE_KEYS.filter(k => { const t = parseThreshold(filters.thresholds[k]); return t && t !== 'invalid'; }).length;
-
-const csvCell = (v: string | number | null): string => {
-    if (v == null) return '';
-    const s = String(v);
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+export const kindSummary = (rows: readonly { kind: BranchKind }[]): string => {
+    const counts = new Map<BranchKind, number>();
+    for (const r of rows) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
+    return KIND_ORDER.filter(k => counts.has(k)).map(k => {
+        const n = counts.get(k) ?? 0;
+        return `${n.toLocaleString('en')} ${n === 1 ? BRANCH_KINDS[k].one : BRANCH_KINDS[k].plural}`;
+    }).join(' · ');
 };
-
-const CSV_COLUMNS: [string, (r: BranchTableRow) => string | number | null][] = [
-    ['id', r => r.id], ['name', r => r.name], ['kind', r => r.kind],
-    ['end1_voltage_level', r => r.vl1], ['end1_name', r => r.vl1_name], ['end1_kv', r => r.kv1],
-    ['end1_region', r => r.region1], ['end1_country', r => r.country1],
-    ['end2_voltage_level', r => r.vl2], ['end2_name', r => r.vl2_name], ['end2_kv', r => r.kv2],
-    ['end2_region', r => r.region2], ['end2_country', r => r.country2],
-    ['end3_voltage_level', r => r.vl3 ?? null], ['end3_name', r => r.vl3_name ?? null], ['end3_kv', r => r.kv3 ?? null],
-    ['p_n1_mw', r => r.p_before], ['p_after_mw', r => r.p_after], ['p_delta_mw', r => r.p_delta],
-    ['loading_n1_pct', r => r.loading_before], ['loading_after_pct', r => r.loading_after],
-    ['loading_delta_pt', r => r.loading_delta],
-    ['status_n1', r => r.status_before], ['status_after', r => r.status_after],
-];
-
-/** The rows as CSV (RFC 4180, a point for decimals): flows signed from
- *  end 1 to end 2, as the backend gives them. */
-export const branchTableCsv = (rows: readonly BranchTableRow[]): string =>
-    [CSV_COLUMNS.map(([h]) => h).join(','), ...rows.map(r => CSV_COLUMNS.map(([, get]) => csvCell(get(r))).join(','))]
-        .join('\n') + '\n';

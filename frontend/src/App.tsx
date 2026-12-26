@@ -13,7 +13,7 @@ import AntennaNotice from './components/AntennaNotice';
 import Header from './components/Header';
 import AppSidebar from './components/AppSidebar';
 import NotificationHost from './components/NotificationHost';
-import type { Notice } from './components/NoticesPanel';
+import StateTableWindow from './components/StateTableWindow';
 import SettingsModal from './components/modals/SettingsModal';
 import ReloadSessionModal from './components/modals/ReloadSessionModal';
 import ConfirmationDialog from './components/modals/ConfirmationDialog';
@@ -33,7 +33,9 @@ import { useDiagramHighlights } from './hooks/useDiagramHighlights';
 import { useManualSimulation } from './hooks/useManualSimulation';
 import { useLeverInteraction } from './hooks/useLeverInteraction';
 import { useSuggestionReveal } from './hooks/useSuggestionReveal';
-import { contextUnavailableNotice, useContextMap } from './hooks/useContextMap';
+import { useContextMap } from './hooks/useContextMap';
+import { useSidebarNotices } from './hooks/useSidebarNotices';
+import { useStateTable } from './hooks/useStateTable';
 import { interactionLogger } from './utils/interactionLogger';
 import { useElementNames } from './hooks/useElementNames';
 import { gameBridge } from './game/gameBridge';
@@ -75,7 +77,6 @@ function App() {
     monitoringFactor, setMonitoringFactor,
     preExistingOverloadThreshold, setPreExistingOverloadThreshold,
     pypowsyblFastMode, setPypowsyblFastMode,
-    actionDictFileName, actionDictStats,
     setIsSettingsOpen,
     pickSettingsPath,
     handleOpenSettings,
@@ -186,7 +187,7 @@ function App() {
 
   const analysis = useAnalysis();
   const {
-    result, setResult, pendingAnalysisResult, analysisLoading,
+    result, setResult, pendingAnalysisResult, analysisLoading, assessment,
     selectedOverloads, monitorDeselected,
     additionalLinesToCut, committedAdditionalLinesToCut,
   } = analysis;
@@ -229,6 +230,7 @@ function App() {
   const suggestionReveal = useSuggestionReveal({
     actions: feedActions, actionScores: result?.action_scores, overviewFilters, monitoringFactor,
     selectedActionIds, rejectedActionIds, analysisLoading, step: settings.nInitialSuggestions, selectedActionId,
+    liveDisplay: assessment?.displayed,
   });
   const { scrollTarget, previewAction: handlePinPreview } = suggestionReveal;
 
@@ -325,6 +327,7 @@ function App() {
 
   // Clear all contingency-related analysis state (preserves network/config)
   const clearContingencyState = useCallback(() => {
+    analysis.abandonAnalysis();
     analysis.setResult(null);
     analysis.setPendingAnalysisResult(null);
     analysis.setSelectedOverloads(new Set());
@@ -461,8 +464,8 @@ function App() {
   // postMessage. The toggle is gated on Step 2 having delivered at
   // least one action — the iframe overlay is otherwise useless.
   const overflowPinsAvailable = useMemo(
-    () => !analysisLoading && !!result?.actions && Object.keys(result.actions).length > 0,
-    [analysisLoading, result?.actions],
+    () => (!analysisLoading || !!assessment?.displayed) && !!result?.actions && Object.keys(result.actions).length > 0,
+    [analysisLoading, assessment?.displayed, result?.actions],
   );
   // The pins' hover text names the action as its card does.
   const overflowPinTitles = useMemo(() => pinTitles(displayName), [displayName]);
@@ -698,12 +701,9 @@ function App() {
     const tab = diagrams.activeTab;
     if (tab === 'overflow') return;
     interactionLogger.record('asset_clicked', { action_id: '', asset_name: assetName, tab });
-    // Update inspectQuery (so the inspect overlay, if open, reflects
-    // the focus) AND call zoomToElement directly — the auto-zoom effect
-    // skips no-op query changes, whereas we want re-clicking the same
-    // line to re-center the view.
+    // The Inspect field says it, and the view frames it — again when the
+    // same line is clicked again.
     diagrams.setInspectQueryForTab(tab, assetName);
-    diagrams.zoomToElement(assetName, tab);
   }, [diagrams]);
 
   const saveParams = useMemo(() => ({
@@ -1267,16 +1267,6 @@ function App() {
     setSelectedContingency(next);
   }, [pendingContingency]);
 
-  const handleDismissWarning = useCallback(() => {
-    setShowMonitoringWarning(false);
-  }, [setShowMonitoringWarning]);
-
-  // Through handleOpenSettings, like every other "Change in settings":
-  // it logs `settings_opened` and takes the backup Cancel restores.
-  const handleOpenConfigSettings = useCallback(() => {
-    handleOpenSettings('configurations');
-  }, [handleOpenSettings]);
-
   const handleToggleMonitorDeselected = useCallback(() => {
     interactionLogger.record('monitor_deselected_toggled', { enabled: !analysis.monitorDeselected });
     analysis.setMonitorDeselected(!analysis.monitorDeselected);
@@ -1408,166 +1398,18 @@ function App() {
     setConfirmDialog(null);
   }, [confirmDialog, setNetworkPath]);
 
-  // ===== Tiered notice system =====
-  // The previous UI stacked up to five concurrent yellow banners in
-  // the sidebar. They now feed a single "Notices" pill at the top
-  // of the sidebar. Each notice owns its dismissal state via the
-  // existing showXxxWarning state (kept where it lived to preserve
-  // the reset-on-apply-settings behaviour).
-  const [showActionDictNotice, setShowActionDictNotice] = useState(true);
-  const [showRecommenderNotice, setShowRecommenderNotice] = useState(true);
-  const [showContextNotice, setShowContextNotice] = useState(true);
+  const sidebarNotices = useSidebarNotices({
+    settings, result, pendingAnalysisResult, recommenderConfig, additionalLinesToCut, committedAdditionalLinesToCut,
+    displayName, contextUnavailableReason: contextMap.unavailableReason,
+  });
 
-  // Re-arm the notices whenever a fresh study is loaded — same
-  // semantics as the local state ActionFeed used to own.
-  useEffect(() => {
-    setShowActionDictNotice(true);
-    setShowRecommenderNotice(true);
-    setShowContextNotice(true);
-  }, [networkPath, actionPath]);
-
-  const sidebarNotices = useMemo(() => {
-    const list: Notice[] = [];
-
-    // Action-dictionary info — shown until the operator dismisses
-    // it manually. The previous "auto-clear once an action has been
-    // simulated" rule was removed: notices live in the discrete
-    // sidebar pill that no longer overloads the main window
-    // visually, so the operator should decide when each notice has
-    // been read — not the lifecycle of the analysis.
-    if (showActionDictNotice && actionDictFileName && actionDictStats) {
-      list.push({
-        id: 'action-dict',
-        severity: 'info',
-        title: 'Action dictionary',
-        body: (
-          <>
-            <code style={{ fontFamily: 'monospace', padding: '0 4px' }}>{actionDictFileName}</code>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
-              <span>🔄 Reco: <strong>{actionDictStats.reco}</strong></span>
-              <span>⛔ Disco: <strong>{actionDictStats.disco}</strong></span>
-              <span>📐 PST: <strong>{actionDictStats.pst}</strong></span>
-              <span>🔓 Open coupling: <strong>{actionDictStats.open_coupling}</strong></span>
-              <span>🔒 Close coupling: <strong>{actionDictStats.close_coupling}</strong></span>
-            </div>
-          </>
-        ),
-        action: { label: 'Change in settings', onClick: () => handleOpenSettings('paths') },
-        onDismiss: () => setShowActionDictNotice(false),
-      });
-    }
-
-    // Monitoring coverage warning — surfaces the reduced monitoring
-    // scope before the operator runs an analysis.
-    if (showMonitoringWarning && totalLinesCount && totalLinesCount > 0) {
-      const monitored = monitoredLinesCount || 0;
-      list.push({
-        id: 'monitoring-coverage',
-        severity: 'warning',
-        title: 'Monitoring coverage',
-        body: (
-          <>
-            <strong>{monitored}</strong> of <strong>{totalLinesCount}</strong> lines monitored
-            {' '}({totalLinesCount - monitored} without permanent limits). Monitoring factor:
-            {' '}{Math.round((monitoringFactor || 0.95) * 100)}%, pre-existing overload threshold:
-            {' '}{Math.round((preExistingOverloadThreshold || 0.02) * 100)}%.
-          </>
-        ),
-        action: { label: 'Change in settings', onClick: handleOpenConfigSettings },
-        onDismiss: handleDismissWarning,
-      });
-    }
-
-    // Recommender thresholds — shown until the operator dismisses
-    // it manually. The previous "auto-hide once analysis kicks off"
-    // rule was removed for consistency with the action-dict notice:
-    // the sidebar pill is opt-in and doesn't compete for attention
-    // with the main window, so the operator owns the dismiss
-    // gesture.
-    if (showRecommenderNotice) {
-      list.push({
-        id: 'recommender-thresholds',
-        severity: 'info',
-        title: 'Recommender thresholds',
-        body: (
-          <>
-            <div>• Minimum actions: {recommenderConfig.minLineReconnections} reco, {recommenderConfig.minCloseCoupling} close, {recommenderConfig.minOpenCoupling} open, {recommenderConfig.minLineDisconnections} disco, {recommenderConfig.minPst} PST, {recommenderConfig.minLoadShedding} load shedding, {recommenderConfig.minRenewableCurtailmentActions} RC, {recommenderConfig.minRedispatch} redispatch</div>
-            <div>• Maximum suggestions: {recommenderConfig.nPrioritizedActions}</div>
-            <div>• Ignore reconnections: {recommenderConfig.ignoreReconnections ? 'Yes' : 'No'}</div>
-          </>
-        ),
-        action: { label: 'Change in settings', onClick: () => handleOpenSettings('recommender') },
-        onDismiss: () => setShowRecommenderNotice(false),
-      });
-    }
-
-    // Additional "lines to prevent flow increase" — two complementary
-    // notices, one per analysis lifecycle phase:
-    //
-    //   PRE-RUN  (no result yet, picker non-empty): warning that
-    //     surfaces the EXTRA targets the next Analyze & Suggest run
-    //     is about to pass to the recommender.
-    //   POST-RUN (result present, committed snapshot non-empty):
-    //     info that surfaces the EXTRA targets baked into the
-    //     CURRENT result, so the operator never loses track of the
-    //     hypothesis the recommendations were computed against —
-    //     even if the picker has since been edited and a new run is
-    //     pending. The committed snapshot is taken inside
-    //     ``useAnalysis`` at the moment Step 2 was posted.
-    if (additionalLinesToCut.size > 0 && !pendingAnalysisResult && !result) {
-      const lines = Array.from(additionalLinesToCut);
-      list.push({
-        id: 'additional-lines-to-cut',
-        severity: 'warning',
-        title: 'Additional lines to prevent flow increase',
-        body: (
-          <>
-            <div>
-              The next Analyze &amp; Suggest run will treat{' '}
-              <strong>{lines.length}</strong> extra line{lines.length === 1 ? '' : 's'} as
-              {' '}targets to prevent flow increase on (simulated as disconnected, not rendered as overloads):
-            </div>
-            <div style={{ marginTop: 4, wordBreak: 'break-word' }}>
-              {lines.map(displayName).join(', ')}
-            </div>
-          </>
-        ),
-      });
-    }
-    if (committedAdditionalLinesToCut.size > 0 && !!result) {
-      const lines = Array.from(committedAdditionalLinesToCut);
-      list.push({
-        id: 'additional-lines-to-cut-committed',
-        severity: 'info',
-        title: 'Additional lines integrated in overflow analysis',
-        body: (
-          <>
-            <div>
-              <strong>{lines.length}</strong> additional line
-              {lines.length === 1 ? '' : 's'} integrated in overflow
-              analysis on which to prevent powerflow increase:
-            </div>
-            <div style={{ marginTop: 4, wordBreak: 'break-word' }}>
-              {lines.map(displayName).join(', ')}
-            </div>
-          </>
-        ),
-      });
-    }
-
-    if (showContextNotice && contextMap.unavailableReason) {
-      list.push(contextUnavailableNotice(contextMap.unavailableReason, () => setShowContextNotice(false)));
-    }
-    return list;
-  }, [
-    showContextNotice, contextMap.unavailableReason,
-    showActionDictNotice, actionDictFileName, actionDictStats, result,
-    showMonitoringWarning, monitoredLinesCount, totalLinesCount,
-    monitoringFactor, preExistingOverloadThreshold,
-    showRecommenderNotice, pendingAnalysisResult, recommenderConfig,
-    handleOpenSettings, handleOpenConfigSettings, handleDismissWarning,
-    additionalLinesToCut, committedAdditionalLinesToCut, displayName,
-  ]);
+  // The table window of the network states: the ▤ of a tab, of an action card.
+  const stateTable = useStateTable({
+    actions: feedActions, selectedActionId, contingency: selectedContingency, activeTab, detachedTabs,
+    hasContextTab: contextMap.available !== false, hasContext: !!contextMap.data, hasN: !!nDiagram?.svg,
+    onTabChange: handleTabChange, onActionSelect: wrappedActionSelect, onAssetClick: wrappedAssetClick,
+    onLocateOnMap: contextMap.locate, onInspect: diagrams.setInspectQueryForTab, onVlOpen: handleVlDoubleClick,
+  });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
@@ -1679,8 +1521,10 @@ function App() {
             onManualActionAdded={wrappedManualActionAdded}
             onActionResimulated={wrappedActionResimulated}
             analysisLoading={analysisLoading}
+            assessment={assessment}
             monitoringFactor={monitoringFactor}
             onVlDoubleClick={handleVlDoubleClick}
+            onOpenTable={stateTable.openAction}
             onUpdateCombinedEstimation={handleUpdateCombinedEstimation}
             displayName={displayName}
             onActionDiagramPrimed={diagrams.primeActionDiagram}
@@ -1758,6 +1602,7 @@ function App() {
               overflowPinsEnabled: overflowPinsEnabled,
               onOverflowPinsToggle: setOverflowPinsEnabled,
             }}
+            tables={stateTable.tabs}
             inspectQuery={inspectQuery}
             onInspectQueryChange={handleInspectQueryChange}
             onInspectQueryChangeFor={handleInspectQueryChangeFor}
@@ -1830,6 +1675,13 @@ function App() {
             }}
             showVoltageLevelNames={showVoltageLevelNames}
             onToggleVoltageLevelNames={handleToggleVoltageLevelNames}
+          />
+          <StateTableWindow
+            target={stateTable.target} states={stateTable.states} marked={stateTable.marked}
+            details={stateTable.details} contingency={selectedContingency}
+            actionScores={result?.action_scores} displayName={displayName} monitoringFactor={monitoringFactor}
+            studyGeneration={settings.studyGeneration}
+            onClose={stateTable.onClose} onLocate={stateTable.onLocate} onOpenSld={stateTable.onOpenSld}
           />
         </div>
       </div>

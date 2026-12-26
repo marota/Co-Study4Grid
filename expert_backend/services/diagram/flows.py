@@ -28,8 +28,8 @@ def get_network_flows(network: Any) -> dict:
     import pandas as pd
 
     cols = ["p1", "p2", "q1", "q2", "voltage_level1_id", "voltage_level2_id"]
-    lines = network.get_lines()[cols]
-    trafos = network.get_2_windings_transformers()[cols]
+    lines = network.get_lines(attributes=cols)[cols]
+    trafos = network.get_2_windings_transformers(attributes=cols)[cols]
 
     combined = pd.concat([lines, trafos])
     combined[["p1", "p2", "q1", "q2"]] = combined[["p1", "p2", "q1", "q2"]].fillna(0.0)

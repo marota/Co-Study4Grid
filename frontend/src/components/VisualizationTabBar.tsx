@@ -7,12 +7,15 @@
 import React from 'react';
 import type { ActionOverviewFilters, TabId } from '../types';
 import type { DetachedTabsMap } from '../hooks/useDetachedTabs';
+import type { TabTables } from '../hooks/useStateTable';
 import { colors } from '../styles/tokens';
+import { STATE_ACCENTS, STATE_LABELS, type TableState } from '../utils/stateTables';
 import ActionFilterRings from './ActionFilterRings';
+import { Glyph } from './Glyph';
 
 /** The tab bar's labels, in one place (the detached windows' headers use them too). */
 export const OVERFLOW_TAB_LABEL = 'Overflow Analysis & Actions';
-export const ACTION_TAB_LABEL = 'Remedial action';
+export const ACTION_TAB_LABEL = STATE_LABELS.action;
 
 interface VisualizationTabBarProps {
     activeTab: TabId;
@@ -33,9 +36,15 @@ interface VisualizationTabBarProps {
     onDetachTab: (tab: TabId) => void;
     onReattachTab: (tab: TabId) => void;
     onFocusDetachedTab: (tab: TabId) => void;
+    /** The tabs' Table buttons (every tab but Overflow Analysis & Actions). */
+    tables?: TabTables;
     /** With the sidebar collapsed, its action-filter rings move to the left of the tabs. */
     filterRings?: { filters: ActionOverviewFilters; onFiltersChange: (next: ActionOverviewFilters) => void } | null;
 }
+
+/** The tabs' shares of the bar: the short labels leave their room to the long
+ *  one and to the selected action's chip. Fixed, so that no tab moves. */
+const TAB_SHARES: Record<TabId, number> = { context: 0.75, n: 0.9, contingency: 1, overflow: 1.1, action: 1.25 };
 
 interface TabDef {
     id: TabId;
@@ -49,17 +58,46 @@ const ATTENTION_TITLES: Partial<Record<TabId, string>> = {
     action: 'An action was simulated — open it on the Remedial action tab',
 };
 
+const TABLE_TITLES: Record<TableState, string> = {
+    context: 'Table — every production and consumption of the situation, and its consigned lines',
+    n: 'Table — every line\'s flow and loading, every injection, in N',
+    contingency: 'Table — every line\'s flow and loading, every injection, before (N) and after the contingency',
+    action: 'Table — every line\'s flow and loading, every injection, before (N-1) and after the action',
+};
+
+/** The action card's Table button, on a tab: it opens the state's table, or closes it. */
+function TableButton({ tab, pressed, onToggle }: { tab: TableState; pressed: boolean; onToggle: (tab: TableState) => void }) {
+    return (
+        <button
+            type="button"
+            data-testid={`tab-table-${tab}`}
+            aria-pressed={pressed}
+            aria-label={TABLE_TITLES[tab]}
+            title={pressed ? 'Close the table' : TABLE_TITLES[tab]}
+            // The second click of a double-click would close it at once.
+            onClick={e => { if (e.detail <= 1) onToggle(tab); }}
+            style={{
+                display: 'inline-flex', alignItems: 'center', border: 'none', cursor: 'pointer', padding: '0 5px',
+                background: pressed ? colors.brandSoft : 'transparent', color: pressed ? colors.brandStrong : colors.textTertiary,
+            }}
+        >
+            <Glyph kind="ranked" size={14} />
+        </button>
+    );
+}
+
 /**
  * The visualization tabs, in reading order: Context | Network (N) |
  * Contingency (N-1) | Overflow Analysis & Actions | Remedial action. Each
- * but Context can be detached into its own window. A tab glows
+ * but Context can be detached into its own window; each but Overflow
+ * Analysis & Actions opens its state's table (`StateTableWindow`). A tab glows
  * (`.tab-attention`) when something is ready there that the operator has
  * not seen: the N-1 diagram of a contingency opened on Context, an action
  * simulated without leaving Overflow Analysis & Actions.
  */
 export default function VisualizationTabBar({
     activeTab, onTabChange, available, hideContext, contingencyTabLabel, selectedActionId, onCloseAction,
-    n1Attention, actionAttention, detachedTabs, onDetachTab, onReattachTab, onFocusDetachedTab, filterRings,
+    n1Attention, actionAttention, detachedTabs, onDetachTab, onReattachTab, onFocusDetachedTab, tables, filterRings,
 }: VisualizationTabBarProps) {
     const actionChip = selectedActionId && (
         <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%', minWidth: 0 }}>
@@ -96,13 +134,13 @@ export default function VisualizationTabBar({
     const tabs: TabDef[] = [
         // Leftmost: the situation map, served from the snapshot taken at
         // load — it shows up well before the N NAD.
-        { id: 'context', label: 'Context', accentColor: colors.accent, placeholder: 'Load a study to see its situation map.' },
-        { id: 'n', label: 'Network (N)', accentColor: colors.brand, placeholder: 'Configure a network path in Settings to load the base-case diagram.' },
-        { id: 'contingency', label: contingencyTabLabel, accentColor: colors.danger, placeholder: 'Trigger a contingency from the dropdown to view the post-contingency state.' },
+        { id: 'context', label: STATE_LABELS.context, accentColor: STATE_ACCENTS.context, placeholder: 'Load a study to see its situation map.' },
+        { id: 'n', label: STATE_LABELS.n, accentColor: STATE_ACCENTS.n, placeholder: 'Configure a network path in Settings to load the base-case diagram.' },
+        { id: 'contingency', label: contingencyTabLabel, accentColor: STATE_ACCENTS.contingency, placeholder: 'Trigger a contingency from the dropdown to view the post-contingency state.' },
         { id: 'overflow', label: OVERFLOW_TAB_LABEL, accentColor: colors.success, placeholder: 'Trigger a contingency to see its overflow analysis and the remedial actions on its network.' },
         // Focused on one action: its id as a chip whose ✕ closes it (inside
         // the label so it does not collide with the diagram's top-right controls).
-        { id: 'action', label: actionChip || ACTION_TAB_LABEL, accentColor: 'var(--signal-action-target)', placeholder: `Select an action — a card in the action feed, or a pin on ${OVERFLOW_TAB_LABEL} — to see the network after it.` },
+        { id: 'action', label: actionChip || ACTION_TAB_LABEL, accentColor: STATE_ACCENTS.action, placeholder: `Select an action — a card in the action feed, or a pin on ${OVERFLOW_TAB_LABEL} — to see the network after it.` },
     ];
     return (
         <div style={{ display: 'flex', alignItems: 'center', borderBottom: `1px solid ${colors.border}`, flexShrink: 0 }}>
@@ -121,7 +159,7 @@ export default function VisualizationTabBar({
                 const chipLabel = tab.id === 'action' && !!selectedActionId;
                 return (
                     <div key={tab.id} style={{
-                        flex: 1, display: 'flex', alignItems: 'stretch', minWidth: 0,
+                        flex: TAB_SHARES[tab.id], display: 'flex', alignItems: 'stretch', minWidth: 0,
                         background: isActive && !isDetached ? colors.surfaceRaised : colors.surfaceMuted,
                         borderBottom: isActive && isAvailable && !isDetached ? `3px solid ${tab.accentColor}` : 'none',
                     }}>
@@ -151,6 +189,9 @@ export default function VisualizationTabBar({
                         >
                             {tab.label}{isDetached ? ' ⇗' : ''}
                         </button>
+                        {isAvailable && tab.id !== 'overflow' && tables?.available[tab.id] && (
+                            <TableButton tab={tab.id} pressed={tables.open === tab.id} onToggle={tables.onToggle} />
+                        )}
                         {isAvailable && tab.id !== 'context' && (
                             <button
                                 data-testid={`tab-detach-${tab.id}`}

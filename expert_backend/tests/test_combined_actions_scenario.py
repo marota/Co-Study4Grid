@@ -41,9 +41,6 @@ if isinstance(_pp, MagicMock) or isinstance(_eor, MagicMock):
 from expert_backend.services.recommender_service import recommender_service
 from expert_op4grid_recommender import config
 
-# Force disable fast mode in tests so run_analysis matches manual simulate() exactly
-config.PYPOWSYBL_FAST_MODE = False
-
 import pypowsybl as pp
 from expert_op4grid_recommender.utils.make_env_utils import create_olf_rte_parameter
 
@@ -60,7 +57,7 @@ def scenario_data():
         return json.load(f)
 
 @pytest.fixture(scope="module")
-def analysis_results(scenario_data):
+def analysis_results(scenario_data, load_study):
     project_root = Path(__file__).parent.parent.parent
     network_path = project_root / "data" / "bare_env_small_grid_test"
     action_file_path = project_root / "data" / "action_space" / "reduced_model_actions_test.json"
@@ -81,27 +78,11 @@ def analysis_results(scenario_data):
             self.lines_monitoring_path = None
             self.do_visualization = False
 
-    # `reset()` mirrors what `/api/config` does in production: clears
-    # `_base_network` (and thus any N-1 variants cached on it) plus the
-    # cached LF / observation state. Without it, N-1 variants cloned by
-    # earlier test modules on the same `bare_env_small_grid_test` network
-    # are reused under the cache-by-variant-id path in `_get_contingency_variant`,
-    # which caused a small drift in the flow deltas measured below when
-    # the full pytest suite ran in file order (see README / CI note).
-    # Then load the network so `self.network` is available for the
-    # `enrich_actions_lazy` call inside `update_config`.
-    from expert_backend.services.network_service import network_service
-    recommender_service.reset()
-    network_service.load_network(str(network_path))
-
-    # Force-disable fast mode at fixture-setup time too — the module-
-    # level `config.PYPOWSYBL_FAST_MODE = False` at import time may have
-    # been overwritten by previously-run modules (e.g. the `reset_config`
-    # autouse fixture restores its snapshot from BEFORE our module-level
-    # line ran).
+    # Force disable fast mode for these tests so run_analysis matches manual
+    # simulate() exactly.
     config.PYPOWSYBL_FAST_MODE = False
 
-    recommender_service.update_config(Settings(network_path, action_file_path))
+    load_study(Settings(network_path, action_file_path))
 
     # Run analysis once for the contingency
     iterator = recommender_service.run_analysis(contingency)

@@ -7,12 +7,22 @@
 
 """JSON sanitization utility for numpy/grid2op objects."""
 
+import math
 from typing import Any
 
 import numpy as np
 
 
 def sanitize_for_json(obj: Any) -> Any:
+    # A diagram's payload holds hundreds of thousands of plain values: their
+    # exact type first, the general rules below only for the others.
+    kind = type(obj)
+    if kind is float:
+        return obj if math.isfinite(obj) else None
+    if kind is str or kind is int:
+        return obj
+    if kind is dict:
+        return {k if type(k) is str else str(k): sanitize_for_json(v) for k, v in obj.items()}
     if isinstance(obj, bool):
         return obj
     if isinstance(obj, (np.integer, int)):

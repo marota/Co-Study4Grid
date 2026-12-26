@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useContingencyPinsArrival, useDiagrams, computeKnownItemsSet } from './useDiagrams';
-import type { MetadataIndex, NodeMeta, EdgeMeta } from '../types';
+import type { MetadataIndex, NodeMeta, EdgeMeta, SldTab, TabId } from '../types';
 import { interactionLogger } from '../utils/interactionLogger';
 
 const makeIndex = (nodes: string[], edges: string[]): MetadataIndex => ({
@@ -1058,6 +1058,184 @@ describe('useDiagrams — interaction logging', () => {
             rerender({ dt: {} });
             expect(result.current.nSvgContainerRef).toBe(nRef);
         });
+    });
+});
+
+describe('useDiagrams — an element asked for is framed on its tab', () => {
+    const METADATA = JSON.stringify({
+        nodes: [
+            { equipmentId: 'VLA', svgId: '0', x: 100, y: 100 }, { equipmentId: 'VLB', svgId: '1', x: 200, y: 100 },
+            { equipmentId: 'VLC', svgId: '2', x: 5000, y: 5000 }, { equipmentId: 'VLD', svgId: '3', x: 5100, y: 5000 },
+        ],
+        edges: [
+            { equipmentId: 'LINE_X', svgId: '10', node1: '0', node2: '1' },
+            { equipmentId: 'LINE_Y', svgId: '11', node1: '2', node2: '3' },
+        ],
+    });
+    /** Middles of LINE_X, of LINE_Y, and of where the operator pans to. */
+    const X = [150, 100];
+    const Y = [5050, 5000];
+    const ELSEWHERE = [4100, 4100];
+    const diagram = () => ({ svg: '<svg></svg>', metadata: METADATA, originalViewBox: { x: 0, y: 0, w: 6000, h: 6000 } });
+    const container = (): HTMLDivElement => {
+        const div = document.createElement('div');
+        div.innerHTML = '<svg><g id="10"></g><g id="11"></g></svg>';
+        div.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 }) as DOMRect;
+        return div;
+    };
+    type Hook = { current: ReturnType<typeof useDiagrams> };
+    const pzOf = ({ current }: Hook, tab: SldTab) => ({ n: current.nPZ, contingency: current.n1PZ, action: current.actionPZ })[tab];
+    const svgOf = ({ current }: Hook, tab: SldTab) =>
+        ({ n: current.nSvgContainerRef, contingency: current.n1SvgContainerRef, action: current.actionSvgContainerRef })[tab].current!;
+    const centre = (hook: Hook, tab: SldTab) => {
+        const vb = pzOf(hook, tab).viewBox!;
+        return [vb.x + vb.w / 2, vb.y + vb.h / 2].map(Math.round);
+    };
+    const pan = (hook: Hook, tab: SldTab) => act(() => pzOf(hook, tab).setViewBox({ x: 4000, y: 4000, w: 200, h: 200 }));
+    const click = (hook: Hook, id: string, tab: SldTab, actionId = '') =>
+        act(() => hook.current.handleAssetClick(actionId, id, tab, hook.current.selectedActionId, vi.fn()));
+
+    const setup = (detached?: Partial<Record<TabId, unknown>>, contingency: string[] = []): Hook => {
+        const { result } = renderHook(() => useDiagrams(['LINE_X', 'LINE_Y'], ['VLA', 'VLB', 'VLC', 'VLD'], contingency, detached));
+        act(() => {
+            for (const ref of [result.current.nSvgContainerRef, result.current.n1SvgContainerRef, result.current.actionSvgContainerRef]) {
+                ref.current = container();
+            }
+            result.current.setNDiagram(diagram());
+            result.current.setN1Diagram(diagram());
+            result.current.setActiveTab('n');
+        });
+        return result;
+    };
+
+    it('the one already inspected included: in another state, or after a pan', () => {
+        const hook = setup();
+        click(hook, 'LINE_X', 'contingency');
+        expect(hook.current.activeTab).toBe('contingency');
+        expect(centre(hook, 'contingency')).toEqual(X);
+        expect(hook.current.inspectedElement).toBe('LINE_X');
+
+        pan(hook, 'contingency');
+        click(hook, 'LINE_X', 'contingency');
+        expect(centre(hook, 'contingency')).toEqual(X);
+
+        // N opens on the view left on N-1; the line is framed there too.
+        pan(hook, 'contingency');
+        click(hook, 'LINE_X', 'n');
+        expect(hook.current.activeTab).toBe('n');
+        expect(centre(hook, 'n')).toEqual(X);
+        expect(hook.current.inspectedElement).toBe('LINE_X');
+        expect(centre(hook, 'contingency')).toEqual(ELSEWHERE);
+    });
+
+    it('once: what is inspected next is framed on the tab on view', () => {
+        const hook = setup();
+        click(hook, 'LINE_X', 'contingency');
+        click(hook, 'LINE_X', 'n');
+        act(() => hook.current.setActiveTab('contingency'));
+        pan(hook, 'contingency');
+        // Coming back to a tab moves nothing by itself.
+        act(() => hook.current.setActiveTab('n'));
+        expect(centre(hook, 'n')).toEqual(ELSEWHERE);
+        act(() => hook.current.setActiveTab('contingency'));
+        act(() => hook.current.setInspectQuery('LINE_Y'));
+        expect(centre(hook, 'contingency')).toEqual(Y);
+        expect(centre(hook, 'n')).toEqual(ELSEWHERE);
+    });
+
+    it('when its diagram arrives, for a state still being drawn', () => {
+        const hook = setup();
+        act(() => hook.current.setN1Diagram(null));
+        svgOf(hook, 'contingency').innerHTML = '';
+        click(hook, 'LINE_X', 'contingency');
+        svgOf(hook, 'contingency').innerHTML = '<svg><g id="10"></g></svg>';
+        act(() => hook.current.setN1Diagram(diagram()));
+        expect(centre(hook, 'contingency')).toEqual(X);
+        expect(hook.current.inspectedElement).toBe('LINE_X');
+    });
+
+    it('on the action\'s own diagram, not on the last action\'s still there while it loads', () => {
+        const hook = setup();
+        act(() => {
+            hook.current.setSelectedActionId('act');
+            hook.current.setActionDiagram({ ...diagram(), action_id: 'last' });
+            hook.current.setActiveTab('action');
+        });
+        pan(hook, 'action');
+        act(() => hook.current.setActionDiagramLoading(true));
+        click(hook, 'LINE_X', 'action', 'act');
+        expect(centre(hook, 'action')).toEqual(ELSEWHERE);
+        act(() => {
+            hook.current.setActionDiagram({ ...diagram(), action_id: 'act' });
+            hook.current.setActionDiagramLoading(false);
+        });
+        expect(centre(hook, 'action')).toEqual(X);
+    });
+
+    it('in the window of its own a tab has, and once in sight for a tab out of sight', () => {
+        const detached = setup({ contingency: { window: {}, mountNode: document.createElement('div') } });
+        click(detached, 'LINE_X', 'contingency');
+        expect(detached.current.activeTab).toBe('n');
+        expect(centre(detached, 'contingency')).toEqual(X);
+
+        const hook = setup();
+        pan(hook, 'n');
+        act(() => hook.current.setInspectQueryForTab('contingency', 'LINE_X'));
+        expect(centre(hook, 'contingency')).not.toEqual(X);
+        act(() => hook.current.setActiveTab('contingency'));
+        expect(centre(hook, 'contingency')).toEqual(X);
+        expect(centre(hook, 'n')).toEqual(ELSEWHERE);
+    });
+
+    it('on the first diagram opened, asked for from the Context map — the one already inspected too', () => {
+        const hook = setup();
+        for (const tab of ['contingency', 'n'] as const) {
+            act(() => hook.current.setActiveTab('context'));
+            act(() => hook.current.setInspectQueryForTab('context', 'LINE_X'));
+            expect(hook.current.inspectedElement).toBe('LINE_X');
+            expect(centre(hook, tab)).not.toEqual(X);
+            act(() => hook.current.setActiveTab(tab));
+            expect(centre(hook, tab)).toEqual(X);
+            pan(hook, tab);
+            // Once: back from the map, the view is as it was left.
+            act(() => hook.current.setActiveTab('context'));
+            act(() => hook.current.setActiveTab(tab));
+            expect(centre(hook, tab)).toEqual(ELSEWHERE);
+        }
+    });
+
+    it('and is the inspected one — outlined — as long as the Inspect field reads it', () => {
+        const hook = setup();
+        click(hook, 'LINE_X', 'n');
+        expect(hook.current.inspectedElement).toBe('LINE_X');
+        act(() => hook.current.setActiveTab('contingency'));
+        expect(hook.current.inspectedElement).toBe('LINE_X');
+        // Something else being typed; Unzoom, then something typed.
+        act(() => hook.current.setInspectQuery('LIN'));
+        expect(hook.current.inspectedElement).toBeNull();
+        click(hook, 'LINE_X', 'n');
+        act(() => hook.current.handleManualReset());
+        expect(hook.current.inspectedElement).toBeNull();
+        act(() => hook.current.setInspectQuery('L'));
+        expect(hook.current.inspectedElement).toBeNull();
+    });
+
+    it('but for the contingency, framed as it is picked: it has its own halo', () => {
+        const hook = setup(undefined, ['LINE_Y']);
+        act(() => hook.current.setActiveTab('contingency'));
+        expect(centre(hook, 'contingency')).toEqual(Y);
+        expect(hook.current.inspectedElement).toBeNull();
+        click(hook, 'LINE_Y', 'contingency');
+        expect(hook.current.inspectedElement).toBe('LINE_Y');
+    });
+
+    it('is the voltage level framed for a production, which no diagram draws (the game\'s hints)', () => {
+        const hook = setup();
+        const { setInspectQuery, zoomToElement } = hook.current;
+        act(() => setInspectQuery('GEN'));
+        expect(hook.current.inspectedElement).toBeNull();
+        act(() => zoomToElement('VLA', 'n'));
+        expect(hook.current.inspectedElement).toBe('VLA');
     });
 });
 

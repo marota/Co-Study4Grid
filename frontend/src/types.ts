@@ -459,6 +459,8 @@ export interface OverflowGraphEdge {
     style: string | null;
     loading_before: number | null;
     loading_after: number | null;
+    /** On a line of a null-flow path: the open lines whose reconnection makes it a loop (alphaDeesp ≥ 0.3.6). */
+    reconnection_loops?: string[];
     on_constrained_path: boolean;
     in_red_loop: boolean;
     in_evacuation_antenna: boolean;
@@ -1068,15 +1070,15 @@ export type InteractionType =
     | 'compare_modal_opened'
     | 'compare_modal_closed'
     | 'compare_modal_sorted'
-    | 'branch_table_opened'
-    | 'branch_table_action_changed'
-    | 'branch_table_detached'
-    | 'branch_table_attached'
+    | 'state_table_opened'
+    | 'state_table_state_changed' | 'state_table_view_changed'
+    | 'state_table_detached'
+    | 'state_table_attached'
     | 'table_window_moved'
-    | 'branch_table_closed'
-    | 'branch_table_sorted'
-    | 'branch_table_filtered'
-    | 'branch_table_exported'
+    | 'state_table_closed'
+    | 'state_table_sorted'
+    | 'state_table_filtered'
+    | 'state_table_exported'
     | 'diagram_tab_changed'
     | 'tab_detached'
     | 'tab_reattached'
@@ -1093,6 +1095,7 @@ export type InteractionType =
     | 'overflow_layer_toggled'
     | 'overflow_select_all_layers'
     | 'overflow_node_double_clicked'
+    | 'overflow_loop_selected' | 'overflow_loop_cleared'
     | 'voltage_range_changed'
     | 'asset_clicked'
     | 'zoom_in'
@@ -1152,7 +1155,7 @@ export type InteractionType =
     // Context tab
     | 'context_layer_toggled'
     | 'context_filter_changed'
-    | 'context_view_changed'
+    | 'context_view_changed' | 'context_mark_cleared'
     // Game Mode (?game=1) — one log spans the whole game session
     | 'game_session_started'
     | 'game_study_started'

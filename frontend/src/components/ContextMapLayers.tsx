@@ -7,7 +7,7 @@
 
 import React, { memo, useMemo } from 'react';
 import type {
-    ContextFiliere, ContextMapConsignation, ContextMapData, ContextMapFlow, ContextMapHighlight,
+    ContextFiliere, ContextMapConsignation, ContextMapData, ContextMapElement, ContextMapFlow, ContextMapHighlight,
     ContextMapNetwork, ContextMapNuclearPlant, ContextMapNuclearUnit, ContextMapSite, ContextMapSites,
     ContextMapZone, ContextVoltage,
 } from '../types';
@@ -44,6 +44,8 @@ interface ContextMapLayersProps {
      *  screen as the map zooms, as Carte-Front's zoomed views do. */
     zoom: number;
     highlights: ContextHighlight[];
+    /** What the operator asked to see, from the tab's table. */
+    located?: ContextMapElement | null;
     onHover: (hover: ContextHover | null, event?: React.MouseEvent) => void;
 }
 
@@ -614,21 +616,21 @@ const HighlightShape: React.FC<{
                 style={{ fill: color }} stroke={P.highlightCasing} strokeWidth={1.4 * g.pt} />
         );
     }
-    return <ZoneFallback h={h} g={g} color={color} common={common} />;
+    return <ZoneFallback element={h.element} g={g} color={color} casing={P.highlightCasing} common={common} />;
 };
 
 /** No georeference: link the zones the element touches, or ring its zone. */
 const ZoneFallback: React.FC<{
-    h: ContextHighlight; g: Geometry; color: string; common: Record<string, unknown>;
-}> = ({ h, g, color, common }) => {
-    const zones = [...new Set(h.element.zones.filter((z): z is string => !!z))]
+    element: ContextMapElement; g: Geometry; color: string; casing: string; common: Record<string, unknown>;
+}> = ({ element, g, color, casing, common }) => {
+    const zones = [...new Set(element.zones.filter((z): z is string => !!z))]
         .map(id => g.zones.get(id)).filter((z): z is ContextMapZone => !!z?.placed);
     if (zones.length >= 2) {
         const line = trimmedArc(g.pos(zones[0]), g.pos(zones[1]), 0.25, 0, 0);
         if (!line) return null;
         return (
             <g {...common}>
-                <path d={polylinePath(line)} stroke={P.highlightCasing} strokeWidth={6 * g.pt} fill="none" />
+                <path d={polylinePath(line)} stroke={casing} strokeWidth={6 * g.pt} fill="none" />
                 <path d={polylinePath(line)} style={{ stroke: color }} strokeWidth={3.4 * g.pt} fill="none"
                     strokeDasharray={`${6 * g.pt} ${3 * g.pt}`} />
             </g>
@@ -639,7 +641,7 @@ const ZoneFallback: React.FC<{
         const r = (zones[0].production_total > 0 ? g.radius(zones[0]) : 5.4 * g.pt) + 5 * g.pt;
         return (
             <g {...common}>
-                <circle cx={cx} cy={cy} r={r} fill="none" stroke={P.highlightCasing} strokeWidth={5.5 * g.pt} />
+                <circle cx={cx} cy={cy} r={r} fill="none" stroke={casing} strokeWidth={5.5 * g.pt} />
                 <circle cx={cx} cy={cy} r={r} fill="none" style={{ stroke: color }} strokeWidth={3 * g.pt} />
             </g>
         );
@@ -647,10 +649,44 @@ const ZoneFallback: React.FC<{
     return null;
 };
 
+/** The mark of what the tab's table asks to see: the table's own colour, cased in white. */
+const LOCATED = { color: 'var(--color-brand)', casing: P.halo, ringPt: 11 } as const;
+
+/**
+ * What the operator asked to see, from the tab's table: a band along a line,
+ * a ring around a place. Drawn under the consigned lines and the studied
+ * elements, so a consigned line reads in its own colours on its band.
+ */
+const LocatedMark: React.FC<{ element: ContextMapElement; line: SeparatedLine | null; g: Geometry }> = ({ element, line, g }) => {
+    const common = { 'data-testid': 'context-map-located', style: { pointerEvents: 'none' as const } };
+    const pts = line?.points ?? (element.points ? highlightPoints({ element }, g.k) : null);
+    if (!pts?.length) return <ZoneFallback element={element} g={g} color={LOCATED.color} casing={LOCATED.casing} common={common} />;
+    const [[x1, y1], [x2, y2]] = [pts[0], pts[pts.length - 1]];
+    const isPlace = Math.hypot(x2 - x1, y2 - y1) < POINT_TOLERANCE_PT * g.pt;
+    const stroke = (color: string, width: number) => ({
+        fill: 'none', style: { stroke: color }, strokeWidth: width * g.pt, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const,
+    });
+    return (
+        <g {...common}>
+            {isPlace ? (
+                <>
+                    <circle cx={x1} cy={y1} r={LOCATED.ringPt * g.pt} {...stroke(LOCATED.casing, 6)} />
+                    <circle cx={x1} cy={y1} r={LOCATED.ringPt * g.pt} {...stroke(LOCATED.color, 3.4)} />
+                </>
+            ) : (
+                <>
+                    <path d={polylinePath(pts)} {...stroke(LOCATED.casing, 14)} />
+                    <path d={polylinePath(pts)} {...stroke(LOCATED.color, 10.5)} />
+                </>
+            )}
+        </g>
+    );
+};
+
 /** The Context-tab map, every layer in Carte-Front's order (pies over arrows). */
 const ContextMapLayers: React.FC<ContextMapLayersProps> = ({
     data, nuclear = null, sites = null, showConsignations = false, network = null, showNetwork, zoom,
-    highlights, onHover,
+    highlights, located = null, onHover,
 }) => {
     const g = useGeometry(data, zoom);
     const consignations = useMemo(
@@ -672,6 +708,10 @@ const ContextMapLayers: React.FC<ContextMapLayersProps> = ({
             {nuclear && (
                 <ProductionSites plants={nuclear.plants} units={nuclear.units}
                     testId="context-map-nuclear" plantId="plant" g={g} onHover={onHover} />
+            )}
+            {located && (
+                <LocatedMark element={located} g={g}
+                    line={separated.consignations.get(located.id) ?? separated.highlights.get(located.id) ?? null} />
             )}
             {consignations.length > 0 && (
                 <Consignations items={consignations} g={g} onHover={onHover} moved={separated.consignations} />

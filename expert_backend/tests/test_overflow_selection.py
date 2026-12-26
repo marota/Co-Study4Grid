@@ -194,6 +194,8 @@ def test_a_selection_is_named_on_the_graph_and_cleared_from_there(tmp_path: Path
     assert out["initial"] == _NOTHING
     # The hint tells every way back; the button sits under the Selection title.
     assert "click it again, click empty space or press Esc" in out["hint"]
+    # No line of a null-flow path to click: the hint does not offer one.
+    assert "reconnection" not in out["hint"]
     assert out["underTitle"] == ["cs4g-selection-controls", "info"]
 
     # A node selected: its neighbourhood lit, the chip names it (its label,
@@ -225,3 +227,116 @@ def test_a_pan_neither_clears_nor_selects(tmp_path: Path) -> None:
     # Started on another node, or on the selected one.
     assert out["panFromNode"] == selected_b
     assert out["panFromSelected"] == selected_b
+
+
+# The upstream viewer's reconnection loops (alphaDeesp >= 0.3.6), reduced: a
+# line of a null-flow path carries ``reconnection_loops``; a click on one
+# selects its loop — the clicked line ``selected``, the loop's lines and
+# nodes ``hl``. OPEN is the open (dashed) line, SHARED a line on its way.
+_LOOP_VIEWER = r"""<!doctype html><html><head><title>x</title></head><body>
+<aside id="sidebar">
+  <div class="hint">Click a node to highlight its neighbourhood, a reconnectable (dashed) line or a line of its path to highlight the loop its reconnection closes. Wheel to zoom, drag to pan. Esc clears selection.</div>
+  <h2>Selection</h2><div id="info">Nothing selected.</div>
+</aside>
+<section id="stage"><svg viewBox="0 0 400 300"><g id="graph0" class="graph">
+  <polygon id="bg" fill="white" points="0,0 400,0 400,300 0,300"/>
+  <g class="node" data-name="A"><title>A</title><ellipse/><text>ALPHA</text></g>
+  <g class="node" data-name="B"><title>B</title><ellipse/><text>BETA</text></g>
+  <g class="node" data-name="C"><title>C</title><ellipse/><text>GAMMA</text></g>
+  <g class="edge" id="eShared" data-source="A" data-target="B" data-attr-name="SHARED" data-attr-reconnection_loops="OPEN"><path id="pShared"/></g>
+  <g class="edge" id="eOpen" data-source="B" data-target="C" data-attr-name="OPEN" data-attr-reconnection_loops="OPEN"><path id="pOpen"/></g>
+  <g class="edge" id="eOther" data-source="A" data-target="C" data-attr-name="OTHER"><path id="pOther"/></g>
+</g></svg></section>
+<script>
+(function(){
+  const svg = document.querySelector('#stage svg');
+  const root = svg.querySelector('g.graph');
+  const info = document.getElementById('info');
+  const loopsOf = el => (el.getAttribute('data-attr-reconnection_loops') || '').split(/\s+/).filter(Boolean);
+  function clearSelection() {
+    root.classList.remove('has-selection');
+    root.querySelectorAll('.hl, .selected').forEach(el => el.classList.remove('hl', 'selected'));
+    info.textContent = 'Nothing selected.';
+  }
+  function selectLoops(edge) {
+    clearSelection();
+    const name = edge.getAttribute('data-attr-name');
+    const open = loopsOf(edge).includes(name) ? [name] : loopsOf(edge);
+    root.classList.add('has-selection');
+    edge.classList.add('selected');
+    root.querySelectorAll('.edge').forEach(ed => {
+      if (!loopsOf(ed).some(l => open.includes(l))) return;
+      ed.classList.add('hl');
+      for (const end of [ed.getAttribute('data-source'), ed.getAttribute('data-target')]) {
+        root.querySelector('.node[data-name="' + end + '"]').classList.add('hl');
+      }
+    });
+    info.textContent = 'Reconnection loop: ' + open.join(', ');
+  }
+  root.addEventListener('click', (e) => {
+    const ed = e.target.closest('.edge');
+    if (!ed || !loopsOf(ed).length) return;
+    e.stopPropagation();
+    selectLoops(ed);
+  });
+  svg.addEventListener('click', (e) => { if (e.target === svg || e.target === root) clearSelection(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') clearSelection(); });
+})();
+</script></body></html>"""
+
+_LOOP_HARNESS = _HARNESS.split("(async () => {", 1)[0] + r"""
+function loopState() {
+  const chip = doc.getElementById('cs4g-selection-chip');
+  return {
+    selected: Array.from(doc.querySelectorAll('.selected')).map(g => g.id),
+    lit: Array.from(doc.querySelectorAll('.hl')).map(g => g.getAttribute('data-name') || g.id).sort(),
+    chip: chip.hidden ? null : chip.querySelector('[data-selection-name]').textContent,
+    clearButton: !doc.getElementById('cs4g-selection-controls').hidden,
+  };
+}
+(async () => {
+  const out = {};
+  await flush();
+  out.hint = $('#sidebar .hint').textContent;
+  await click($('#pOpen'));
+  out.open = loopState();
+  await click($('#pOpen'));
+  out.again = loopState();
+  await click($('#pShared'));
+  out.fromPath = loopState();
+  await click($('#pOther'));
+  out.untagged = loopState();
+  await click($('#bg'));
+  out.emptySpace = loopState();
+  await click($('#pOpen'));
+  $('#cs4g-selection-chip button').click(); await flush();
+  out.showAll = loopState();
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@_NEEDS_JSDOM
+def test_a_reconnection_loop_is_named_on_the_graph_and_cleared_from_there(tmp_path: Path) -> None:
+    page = tmp_path / "viewer.html"
+    page.write_text(inject_overlay(_LOOP_VIEWER), encoding="utf-8")
+    script = tmp_path / "harness.js"
+    script.write_text(_LOOP_HARNESS, encoding="utf-8")
+    result = subprocess.run(["node", str(script), str(_JSDOM), str(page)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout.strip().splitlines()[-1])
+    nothing = {"selected": [], "lit": [], "chip": None, "clearButton": False}
+
+    # The graph has lines to click: the hint says what a click on one does.
+    assert "a dashed line or a line of its path to light the loop its reconnection closes" in out["hint"]
+    # The open line: its loop lit, named on the graph, clearable from the sidebar.
+    assert out["open"] == {"selected": ["eOpen"], "lit": ["A", "B", "C", "eOpen", "eShared"],
+                           "chip": "Reconnection loop: OPEN", "clearButton": True}
+    # Clicked again, it lets the loop go.
+    assert out["again"] == nothing
+    # A line on its way shows the same loop.
+    assert out["fromPath"]["selected"] == ["eShared"] and out["fromPath"]["chip"] == "Reconnection loop: OPEN"
+    # A line on no loop keeps the selection, as an edge did; empty space and Show all clear it.
+    assert out["untagged"] == out["fromPath"]
+    assert out["emptySpace"] == nothing
+    assert out["showAll"] == nothing

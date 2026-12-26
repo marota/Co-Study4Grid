@@ -13,6 +13,7 @@ import {
   applyOverloadedHighlights,
   applyActionTargetHighlights,
 } from '../utils/svgUtils';
+import { applyInspectedOutline } from '../utils/svg/highlights';
 import { computeActionOverloadHighlights, computeN1OverloadHighlights } from '../utils/overloadHighlights';
 import { interactionLogger } from '../utils/interactionLogger';
 import { vlInRangeTest } from '../utils/voltageFilter';
@@ -202,6 +203,23 @@ export function useDiagramHighlights({
     if (nextMetrics) setDetachedFlowMetrics(nextMetrics);
   }, [detachedTabs, diagrams.viewResetGeneration]);
 
+  // The inspected element's outline, from one state to the next. The pipeline
+  // below draws it again over the halos it lays; asking for another element
+  // only moves it: the diagram is not coloured again for that.
+  const { inspectedElement } = diagrams;
+  const outlinedRef = useRef<string | null>(null);
+  const outlineInspected = useCallback((tab: TabId) => {
+    if (tab === 'n') applyInspectedOutline(diagrams.nSvgContainerRef.current, diagrams.nMetaIndex, outlinedRef.current);
+    if (tab === 'contingency') applyInspectedOutline(diagrams.n1SvgContainerRef.current, diagrams.n1MetaIndex, outlinedRef.current);
+    if (tab === 'action') applyInspectedOutline(diagrams.actionSvgContainerRef.current, diagrams.actionMetaIndex, outlinedRef.current);
+  }, [diagrams.nSvgContainerRef, diagrams.n1SvgContainerRef, diagrams.actionSvgContainerRef,
+      diagrams.nMetaIndex, diagrams.n1MetaIndex, diagrams.actionMetaIndex]);
+  useEffect(() => {
+    if (outlinedRef.current === inspectedElement) return;
+    outlinedRef.current = inspectedElement;
+    new Set<TabId>([activeTab, ...Object.keys(detachedTabs) as TabId[]]).forEach(outlineInspected);
+  }, [inspectedElement, activeTab, detachedTabs, outlineInspected]);
+
   const applyHighlightsForTab = useCallback((tab: TabId, mode?: 'network' | 'delta') => {
     const effectiveMode = mode ?? viewModeForTab(tab);
     const metric = flowMetricForTab(tab);
@@ -297,6 +315,7 @@ export function useDiagramHighlights({
       // layer.
       applyFlowVisuals(diagrams.actionSvgContainerRef.current, actionDiagram, diagrams.actionMetaIndex, effectiveMode, metric, monitoringFactor);
     }
+    outlineInspected(tab);
     // QW14: depend on the SPECIFIC `diagrams` members this callback reads, not
     // the whole `diagrams` object — its identity churns on every pan/zoom
     // settle (nPZ/n1PZ/actionPZ change), which re-created this callback and
@@ -308,7 +327,7 @@ export function useDiagramHighlights({
   }, [nDiagram, n1Diagram, actionDiagram, result, selectedActionId, selectedContingency,
       diagrams.nSvgContainerRef, diagrams.n1SvgContainerRef, diagrams.actionSvgContainerRef,
       diagrams.nMetaIndex, diagrams.n1MetaIndex, diagrams.actionMetaIndex,
-      monitoringFactor, viewModeForTab, flowMetricForTab, selectedOverloads]);
+      monitoringFactor, viewModeForTab, flowMetricForTab, selectedOverloads, outlineInspected]);
 
   useEffect(() => {
     const isTabSwitch = prevHighlightTabRef.current !== activeTab;

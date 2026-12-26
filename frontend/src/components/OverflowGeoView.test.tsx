@@ -174,6 +174,49 @@ describe('OverflowGeoView', () => {
         expect(screen.getByText('41 MW')).toBeInTheDocument();
     });
 
+    it('lights the reconnection loop of a line of a null-flow path, dims the rest, and lets it go', async () => {
+        const open = {
+            ...GRAPH.edges[0], id: 'edge2', source: 'VL_B', target: 'VL_A', line: 'OPEN_BA', report: 0,
+            color: 'coral', style: 'dashed', on_constrained_path: false, reconnection_loops: ['OPEN_BA'],
+        };
+        getOverflowGraph.mockResolvedValue({ ...GRAPH, edges: [...GRAPH.edges, open] });
+        const { container } = renderView({ displayName: (id: string) => (id === 'OPEN_BA' ? 'Beta — Alpha' : id) });
+        const hit = await waitFor(() => {
+            const el = container.querySelector('[data-edge-id="edge2"] .nad-overflow-edge__hit');
+            expect(el).not.toBeNull();
+            return el as Element;
+        });
+        // A line on no loop has no hit stroke.
+        expect(container.querySelector('[data-edge-id="edge1"] .nad-overflow-edge__hit')).toBeNull();
+        const dimmed = (id: string) => container.querySelector(`[data-edge-id="${id}"]`)?.classList.contains('is-dimmed');
+        const chip = () => screen.queryByTestId('overflow-geo-loop-chip');
+        const click = (el: Element) => { fireEvent.mouseDown(el); fireEvent.click(el); };
+
+        // Its report (0 MW) is under the threshold, yet a selected loop stays lit.
+        fireEvent.change(await screen.findByLabelText('Dim reports under (MW)'), { target: { value: '10' } });
+        click(hit);
+        expect(dimmed('edge2')).toBe(false);
+        expect(dimmed('edge1')).toBe(true);
+        expect(chip()).toHaveTextContent('Reconnection loop: Beta — Alpha · 1 line');
+        expect(interactionLogger.getLog().find(e => e.type === 'overflow_loop_selected')?.details)
+            .toEqual({ line: 'OPEN_BA', loops: ['OPEN_BA'] });
+
+        fireEvent.click(screen.getByTestId('overflow-geo-loop-clear'));
+        expect(chip()).toBeNull();
+        expect(dimmed('edge2')).toBe(true);   // the threshold again
+        click(hit);
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(chip()).toBeNull();
+        click(hit);
+        click(hit);   // a second click on the line
+        expect(chip()).toBeNull();
+        click(hit);
+        click(container.querySelector('.nad-overview-dim-rect') as Element);   // empty space
+        expect(chip()).toBeNull();
+        expect(interactionLogger.getLog().filter(e => e.type === 'overflow_loop_cleared').map(e => e.details))
+            .toEqual([{ reason: 'show_all' }, { reason: 'escape' }, { reason: 'same_line' }, { reason: 'empty_space' }]);
+    });
+
     it('pins the actions by default, and toggles them like the hierarchical view', async () => {
         const onPinsToggle = vi.fn();
         const { container, rerender } = renderView({ actions: ACTIONS, onPinsToggle });

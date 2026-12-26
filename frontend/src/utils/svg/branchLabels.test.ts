@@ -83,6 +83,19 @@ describe('readBranchGeometry', () => {
         expect(geoms[0].anchors).toEqual([null, null]);
         expect(geoms[0].mw).toEqual([null, null]);
     });
+
+    it('reads only the branches asked for, as it does among all of them', () => {
+        const container = document.createElement('div');
+        container.innerHTML = `<svg>
+            <g id="e1"><polyline class="nad-edge-path" points="0,0 40,0"/><polyline class="nad-edge-path" points="100,0 60,0"/></g>
+            <g id="e1-i1" transform="translate(20,0)"><text>412</text></g>
+            <g id="e2"><polyline class="nad-edge-path" points="0,9 30,9"/></g>
+        </svg>`;
+        const meta = metaIndex(edge('L1', 'e1'), edge('L2', 'e2', false));
+        const all = readBranchGeometry(container, meta);
+        expect(all.map(g => g.id)).toEqual(['L1', 'L2']);
+        expect(readBranchGeometry(container, meta, new Set(['L1', 'UNKNOWN']))).toEqual([all[0]]);
+    });
 });
 
 describe('buildLabelItems', () => {

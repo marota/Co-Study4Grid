@@ -45,7 +45,6 @@ from expert_backend.services.diagram.flows import (
     get_asset_flows,
     get_network_flows,
 )
-from expert_backend.services.diagram.branch_table import build_branch_rows, read_branch_states, study_branch_meta
 from expert_backend.services.diagram.layout_cache import load_layout
 from expert_backend.services.diagram.layout_completion import complete_layout_cached
 from expert_backend.services.diagram.action_patch import (
@@ -343,6 +342,7 @@ class DiagramMixin(_Base):
         )
         if prewarmed is not None:
             self._cached_obs_n1, self._cached_obs_n1_id, self._cached_obs_n1_elements = prewarmed
+            self._simulation_helpers.follow(disconnected_elements)
 
     @with_network_lock
     def get_action_variant_diagram(self, action_id, voltage_level_ids=None, depth=0, mode="network"):
@@ -384,33 +384,6 @@ class DiagramMixin(_Base):
 
         self._attach_action_loading(diagram, action_loading)
         return diagram
-
-    @with_network_lock
-    def get_action_branch_table(self, action_id: str) -> dict:
-        """Every branch's flow and loading before the action (N-1) and after
-        it, with its ends' places — the action card's *Table*
-        (:mod:`diagram.branch_table`). Both variants are restored."""
-        obs = self._require_action(action_id)[action_id]["observation"]
-        network = obs._network_manager.network
-        original_variant = network.get_working_variant_id()
-        network.set_working_variant(obs._variant_id)
-        try:
-            after = read_branch_states(network, self._side_limits_for(network))
-        finally:
-            network.set_working_variant(original_variant)
-        contingency = list(self._last_disconnected_elements or [])
-        n = self._get_base_network()
-        original_variant = n.get_working_variant_id()
-        n.set_working_variant(self._get_contingency_variant(contingency))
-        try:
-            before = read_branch_states(n, self._side_limits_for(n))
-        finally:
-            n.set_working_variant(original_variant)
-        meta, mesh = study_branch_meta()
-        table = {"action_id": action_id, "contingency": contingency, "zone_mesh": mesh,
-                 "countries": meta.country_names, "rows": build_branch_rows(before, after, meta)}
-        self._attach_convergence_from_obs(table, obs)
-        return table
 
     # ------------------------------------------------------------------
     # Patch-only endpoints (SVG DOM recycling)

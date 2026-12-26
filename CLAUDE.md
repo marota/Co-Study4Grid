@@ -20,6 +20,7 @@ Co-Study4Grid/
 │   ├── CLAUDE.md              # Backend-scoped guide (singletons, mixins, lifecycle)
 │   ├── main.py                # FastAPI app: endpoints, CORS, NDJSON streaming
 │   ├── context_map_api.py     # Context tab routes (/api/context-map[/elements])
+│   ├── state_table_api.py     # The tabs' tables (/api/state-table)
 │   ├── gateway/               # Multi-player gateway (the Space's CMD): one
 │   │                          # expert_backend.main process per player, fresh at
 │   │                          # each study load, routed by /s/<session id>/ —
@@ -36,13 +37,15 @@ Co-Study4Grid/
 │   │   │                      # Full reference: docs/backend/recommender_models.md
 │   ├── services/
 │   │   ├── network_service.py     # pypowsybl Network singleton + metadata queries
-│   │   ├── recommender_service.py # Analysis orchestrator (composes the 4 mixins below)
+│   │   ├── recommender_service.py # Analysis orchestrator (composes the 5 mixins below)
 │   │   ├── diagram_mixin.py       # NAD/SLD orchestrator — delegates to services/diagram/
 │   │   ├── analysis_mixin.py      # Two-step analysis orchestrator (model-aware step-2
 │   │   │                          # dispatch through the recommenders registry) —
 │   │   │                          # delegates to services/analysis/
 │   │   ├── simulation_mixin.py    # Manual-action + superposition orchestrator
 │   │   ├── model_selection_mixin.py # Active recommender model + overflow-graph toggle
+│   │   ├── state_table_mixin.py   # The Table of the N / N-1 / action states:
+│   │   │                          # positions the variants — rows in state_tables/
 │   │   ├── simulation_helpers.py  # Stateless helpers extracted from simulation_mixin (PR #104)
 │   │   ├── overflow_overlay.py    # Pin / filter overlay injector for the interactive
 │   │   │                          # HTML overflow viewer (PR #116, 0.7.0)
@@ -87,6 +90,17 @@ Co-Study4Grid/
 │   │   │                          # georef (substationPosition, else layout),
 │   │   │                          # geography + Natural Earth basemap, builder,
 │   │   │                          # service. See docs/features/context-tab.md
+│   │   ├── state_tables/          # The rows of the tabs' tables: places (names,
+│   │   │                          # voltage, region, country), branch_rows (flow and
+│   │   │                          # loading of every branch), injection_rows (every
+│   │   │                          # production and consumption), consignation_rows,
+│   │   │                          # context_tables (the Context tab's two, from its
+│   │   │                          # snapshot). See docs/features/state-tables.md
+│   │   ├── injections.py          # Generators, batteries and loads as one table, in
+│   │   │                          # the operator's signs (state tables + Context snapshot)
+│   │   ├── parallel_simulation/   # Processes beside the server that simulate the
+│   │   │                          # suggested actions with it, same results —
+│   │   │                          # docs/performance/parallel-action-simulation.md
 │   │   ├── gzip_response.py       # Per-endpoint gzip helpers (_maybe_gzip_*)
 │   │   ├── game_solutions.py      # Game Mode shared solution base (per-context
 │   │   │                          # JSON records, novelty/bonus + usage
@@ -102,14 +116,18 @@ Co-Study4Grid/
 │   │   │                          # end substations — contingency list, SLD
 │   │   │                          # feeders, Context tab; a stretch between two
 │   │   │                          # taps by its corridor (Tronçon A — B)
+│   │   ├── study_gc.py            # The loaded study kept out of the garbage
+│   │   │                          # collector's way (frozen at the end of
+│   │   │                          # /api/config, until reset())
 │   │   ├── analysis/              # PR #104 decomposition — action_enrichment,
+│   │   │                          # action_cards (the card of one action),
+│   │   │                          # step2_actions (a card per action as it is
+│   │   │                          # assessed: `stream_actions`),
 │   │   │                          # mw_start_scoring, analysis_runner, pdf_watcher,
 │   │   │                          # overflow_cut (the lines the overflow graph cut,
 │   │   │                          # disconnected: a step-2 card)
 │   │   └── diagram/               # PR #104 decomposition — layout_cache, nad_params,
 │   │                              # nad_render, sld_render, overloads, flows, deltas,
-│   │                              # branch_table (an action card's Table: every
-│   │                              # branch N-1 → after the action, with its zones),
 │   │                              # obs_prewarm (post-contingency obs cache prewarm
 │   │                              # that lets run_analysis_step1 skip the LF),
 │   │                              # action_patch (extracted action-variant patch
@@ -137,7 +155,8 @@ Co-Study4Grid/
 │       │                          # SLD's values in the diagrams' view) /
 │       │                          # useContingencyFetch (svgPatch fast-
 │       │                          # path + full fallback) / useDiagramHighlights (per-tab
-│       │                          # highlight pipeline + Flow/Impacts view-mode state) /
+│       │                          # highlight pipeline, the inspected element's outline
+│       │                          # included, + Flow/Impacts view-mode state) /
 │       │                          # useOverflowIframe (PR #116 — iframe lifecycle, layer
 │       │                          # toggles, postMessage bridge, pin overlay payload) /
 │       │                          # useOverflowGraph (the graph as data: the Geo
@@ -155,13 +174,18 @@ Co-Study4Grid/
 │       │                          # useClickOrDoubleClick (a click told from a
 │       │                          # double-click: the action rings, the Context
 │       │                          # legend's choice of the units to show) /
-│       │                          # useBranchTable (the action card's Table: the
-│       │                          # action it shows follows the card on view) /
-│       │                          # useDetachedWindow (one element in a window of
-│       │                          # its own — the Table's)
+│       │                          # useStateTable (the tabs' tables: which state is
+│       │                          # open, the action following the card on view, the
+│       │                          # element marked from one state to the next, what a
+│       │                          # row's click does) / useDetachedWindow (one
+│       │                          # element in a window of its own — the tables') /
+│       │                          # useSidebarNotices (the header pill's notices)
 │       ├── components/            # ContextMapView + ContextMapLayers (Context tab —
 │       │                          # leftmost, the Carte-Front situation map in SVG),
 │       │                          # Header, ActionFeed, ActionCard, ActionCardPopover,
+│       │                          # AnalysisStatusSlot (the feed during an
+│       │                          # analysis: actions assessed, "Show
+│       │                          # prioritized actions" from the first one),
 │       │                          # ActionSearchDropdown (editable Δ MW column
 │       │                          # for redispatch in score table),
 │       │                          # ActionName (an action's card title in the
@@ -173,7 +197,11 @@ Co-Study4Grid/
 │       │                          # AdditionalLinesPicker,
 │       │                          # VisualizationTabBar (Context | N | Contingency |
 │       │                          # Overflow Analysis & Actions | Remedial action, the
-│       │                          # attention glow), OverflowGeoView +
+│       │                          # attention glow, each tab's ▤ Table), StateTableWindow
+│       │                          # (that table: StateSwitcher — the states, in its
+│       │                          # title —, FlowsTable / InjectionsTable /
+│       │                          # ConsignationsTable over DataTable, the generic
+│       │                          # filtered, windowed table), OverflowGeoView +
 │       │                          # OverflowGeoLayersPanel (the Overflow Analysis &
 │       │                          # Actions tab's Geo view, its default: the actions
 │       │                          # pinned on the N-1 NAD — the former Remedial action
@@ -231,11 +259,17 @@ Co-Study4Grid/
 │       │                          # See docs/features/game-mode-codabench.md
 │       └── utils/                 # svgUtils (barrel re-exporting utils/svg/*),
 │                                  # svgPatch (DOM-recycling patch applier),
+│                                  # suggestionMerge (suggestions joining the displayed
+│                                  # ones, one by one or together),
 │                                  # overloadHighlights, sessionUtils, interactionLogger,
 │                                  # popoverPlacement, mergeAnalysisResult, actionTypes
 │                                  # (classifyActionType + DEFAULT_ACTION_OVERVIEW_FILTERS),
 │                                  # inspectables (filterInspectables — match an element
 │                                  # by its displayed name, not just its raw id),
+│                                  # stateTables + dataTable (the tabs' tables: their
+│                                  # states and views; filters, sort, CSV — pure) +
+│                                  # placeColumns / branchTable / injectionTable /
+│                                  # consignationTable (each view's columns),
 │                                  # ndjsonStream (single NDJSON reader, D5),
 │                                  # notifications (typed toast store, D5),
 │                                  # playerSession (multi-player Space: the tab's
@@ -329,7 +363,8 @@ Co-Study4Grid/
 | `docs/features/sld-diagram-feeder-labels.md` | SLD feeders relabelled by far-end VL name (+ parallel index); generators / loads / busbars / switches / the title by display name (ids on hover / copy); overload-halo friendly-name↔IIDM-id bridge; the charging-current annotation explaining the "after" loading of a line opened at one end |
 | `docs/features/loading-view-and-flow-labels.md` | NAD views MW / Loading % × Flows / Impacts (none on N): per-end `branch_loading` against each end's limit, `loading_deltas`, the colour scale, readable CSS-px flow labels (`BranchLabelLayer`: mid-branch zoomed out, per end zoomed in, voltage-coloured outline), the `Values` switch under the view toggles, branch hover tooltip; the SLD overlay in the same view (each branch feeder's end loading, its change in Impacts) |
 | `docs/features/vl-name-labels.md` | Readable voltage-level names on a large NAD (≥ 500 VLs): `VlLabelLayer` sets 11 px CSS-px names under the disks by rank (contingency / overload ends first, then kV, then branch count), none over another, hidden during gestures; a click opens the SLD (found by position: the layer takes no pointer events); the underline instead of a pointer cursor (a cursor flip costs ~85 ms on the European grid); performance |
-| `docs/features/table-windows.md` | The table windows (the action card's Table, Manual Selection once scored, Combine Actions): beside the app — the free part of its screen, else the other screen (*Tables beside the app*), else floating non-modal over the visualisation's full height (`FloatingWindow`) |
+| `docs/features/state-tables.md` | The Table (▤) of every tab but Overflow Analysis & Actions, and of an action card: every branch's flow and loading, every production and consumption, in N, N → N-1 or N-1 → after the action; the situation's injections and consigned lines on the Context tab; one window (`StateTableWindow`) that goes from one state to the next in its title (`StateSwitcher`), a filter under each header, what a click on a row / a substation does, the element inspected outlined in every state, `POST /api/state-table`, how a column is added |
+| `docs/features/table-windows.md` | The table windows (the state tables, Manual Selection once scored, Combine Actions): beside the app — the free part of its screen, else the other screen (*Tables beside the app*), else floating non-modal over the visualisation's full height (`FloatingWindow`) |
 | `docs/features/action-card.md` | Remedial-action card: title = the names of what the action acts on, pictograms with tooltips (type, severity, loading, source), description under the title, max loading + overloads after grouped, raw id on hover / copy; the same titles name the actions of the Manual Selection and Combine Actions tables; the Compare Actions table (right of the *Remedial Actions* title) lists the feed's cards with the contingency's overload still the most loaded and the max loading, selects / rejects each one and reveals more suggestions |
 | `docs/features/multi-player-space.md` | Several Game Mode players on one HuggingFace Space: the multi-player gateway (one backend process per player, fresh at each study load, `/s/<session id>/` routing), seats by memory, the start screen's seats line, the reload of a study whose seat ended, routes / errors / settings / tests. Design record + measurements: `docs/architecture/multi-player-space-design.md` |
 | `docs/features/context-tab.md` | Context tab (leftmost): the Carte-Front situation map ported in — region mesh (`regionCvg`) else countries, mix pies / consumption rings / transfers / neighbour badges, contingency + overload highlights, snapshot at `/api/config` + early read, layout georeferencing |
@@ -451,13 +486,13 @@ guards the reductions documented in
 | GET  | `/api/voltage-level-substations` | Map voltage level IDs to their parent substation IDs (used by the SLD overlay and overflow pin pipeline) |
 | POST | `/api/run-analysis` | Run full N-1 contingency analysis (streaming NDJSON, legacy) |
 | POST | `/api/run-analysis-step1` | Two-step analysis Part 1: detect overloads |
-| POST | `/api/run-analysis-step2` | Two-step analysis Part 2: resolve with actions (streaming NDJSON); with an overflow graph, the lines it cut, disconnected, join the suggestions as a card (origin `overflow_analysis`) |
+| POST | `/api/run-analysis-step2` | Two-step analysis Part 2: resolve with actions (streaming NDJSON); with an overflow graph, the lines it cut, disconnected, join the suggestions as a card (origin `overflow_analysis`). `stream_actions: true` (the frontend's) adds an `action` event per action as it is assessed — its card, how many are done — before the same `result` event |
 | GET  | `/api/network-diagram` | Get N-state network SVG diagram (NAD), with `branch_loading` (each branch's loading at each end, % of that end's permanent limit) |
 | POST | `/api/contingency-diagram` | Get post-contingency N-1 diagram with flow deltas, `branch_loading` and `loading_deltas` (vs N) |
 | POST | `/api/contingency-diagram-patch` | SVG-less per-branch delta for DOM-recycling fast path (PR #108), with `branch_loading` / `loading_deltas` |
 | POST | `/api/action-variant-diagram` | Get network state after applying a remedial action, with `branch_loading` / `loading_deltas` (vs N-1) |
 | POST | `/api/action-variant-diagram-patch` | Per-branch delta + VL-subtree splice for action DOM recycling, with `branch_loading` / `loading_deltas` |
-| POST | `/api/action-branch-table` | An action card's *Table*: every branch — lines, 2-winding transformers (phase shifters told apart), 3-winding transformers, tie lines, boundary (dangling) lines, HVDC lines — with its end-1 active flow and its loading in N-1 and after the action, their changes, and its ends' voltage level, nominal voltage, RTE region and country (the Context tab's zoning) — `services/diagram/branch_table.py`; `ACTION_RESULT_UNAVAILABLE` as the action diagram |
+| POST | `/api/state-table` | The *Table* of a tab (▤), or of an action card. `state` `n` / `contingency` / `action`, `view` `flows` — every branch (lines, 2-winding transformers, phase shifters told apart, 3-winding transformers, tie lines, boundary (dangling) lines, HVDC lines): its end-1 active flow and its loading — or `injections` — every generator, battery, load and exchange: its active power, status, set point and limits —, beside the state it is compared with (N for the contingency, N-1 for an action) and their changes; `state` `context`, the situation's `injections` and `consignations`, from the Context snapshot (no network lock). Each row with its voltage level(s), nominal voltage, RTE region and country (the Context tab's zoning) — `services/state_tables/`; `ACTION_RESULT_UNAVAILABLE` as the action diagram |
 | POST | `/api/focused-diagram` | Generate NAD sub-diagram focused on a specific element |
 | POST | `/api/action-variant-focused-diagram` | Focused NAD for specific VL in post-action state |
 | POST | `/api/n-sld` | Single Line Diagram for voltage level in N state. Response includes `switch_states` (per-switch open/closed map), `injections` (per-load/generator active-power baseline) used by the interactive SLD-edit feature, `feeder_labels` (per-feeder `{name, other_vl, label, kind}` — a branch's `label` = far-end VL name + parallel index, used to relabel feeders and bridge friendly-named overloads to the SLD cell; a generator / load / busbar's = its display name) **and** `switch_labels` (per-switch display name, `disjoncteur ATTAQL61MANDA`, read by the maneuver list). `branch_loading` (per end, the voltage level's branches) gives the SLD its Loading % view. |
@@ -515,9 +550,9 @@ guards the reductions documented in
   - `App.tsx` (~1400 lines) is the **state orchestration hub** — it wires all hooks together and handles cross-hook logic (e.g., `handleApplySettings`). It should NOT contain large JSX blocks.
   - **Presentational components** live in `components/` and `components/modals/`. They receive data and callbacks via typed props; all business logic stays in `App.tsx` or in hooks.
   - `hooks/useContingencyFetch.ts` owns the N-1 diagram fetch pipeline (svgPatch fast-path + `/api/contingency-diagram` fallback + contingency-change confirm routing).
-  - `hooks/useDiagramHighlights.ts` owns the per-tab SVG highlight pipeline (overload halos, contingency highlight, action targets, delta visuals) + per-tab Flow/Impacts view-mode state.
+  - `hooks/useDiagramHighlights.ts` owns the per-tab SVG highlight pipeline (overload halos, contingency highlight, action targets, the inspected element's outline, delta visuals) + per-tab Flow/Impacts view-mode state.
   - `hooks/useOverflowIframe.ts` (PR #116, 0.7.0) owns the interactive overflow viewer — iframe lifecycle, layer-toggle state, postMessage bridge to the host, the action-pin overlay payload and its pin gestures (`overflowPinActions`). The Geo / Hierarchical switch (`useOverflowLayout`, **Geo by default**) is a view change: Geo is `components/OverflowGeoView.tsx` — the actions pinned on the N-1 NAD (the former Remedial action overview: `useOverviewPins`, `usePinPopover`) and the overflow graph drawn over it (`useOverflowGeoGraph`), shown from the moment the N-1 diagram exists.
-  - **Tabs** (`components/VisualizationTabBar.tsx`): Context | Network (N) | Contingency (N-1) | **Overflow Analysis & Actions** (`'overflow'`) | **Remedial action** (`'action'`, focused on the selected action; an empty state without one). A simulation that lands while the operator is on Overflow Analysis & Actions selects the action without leaving it and makes the Remedial action tab glow (`useDiagrams.actionAttention`, the `.tab-attention` the N-1 tab gets) until visited; a click on an action card still opens it. See `docs/features/action-overview-diagram.md` § Where it lives.
+  - **Tabs** (`components/VisualizationTabBar.tsx`): Context | Network (N) | Contingency (N-1) | **Overflow Analysis & Actions** (`'overflow'`) | **Remedial action** (`'action'`, focused on the selected action; an empty state without one). A simulation that lands while the operator is on Overflow Analysis & Actions selects the action without leaving it and makes the Remedial action tab glow (`useDiagrams.actionAttention`, the `.tab-attention` the N-1 tab gets) until visited; a click on an action card still opens it. See `docs/features/action-overview-diagram.md` § Where it lives. Each tab but Overflow Analysis & Actions has its state's **Table** (▤, the action card's pictogram): `hooks/useStateTable.ts` + `components/StateTableWindow.tsx`, `docs/features/state-tables.md`.
   - `hooks/useSldTopologyEdit.ts` (0.8.0) owns the interactive SLD edit flow — `editMode` (implicit while the SLD is open — no toggle button; read-only on close), staged `pendingStates` (switch toggles) + `pendingInjections` (load / generator active-power retunes), `toggle` / `removeSwitch(es)` / `setInjection` / `removeInjection` / `focusedSwitchId` — that turns clicked breakers AND injection retunes into one manual action card (`SldInjectionPopover` is the active-power editor bubble). See [`docs/features/sld-topology-edit.md`](docs/features/sld-topology-edit.md).
   - `useSettings.ts` exposes `SettingsState` (all settings values + setters), which is passed wholesale to `SettingsModal` to avoid 30+ prop-drilling.
 - **SVG DOM recycling (PR #108)**: `utils/svgPatch.ts` clones the already-mounted N-state `SVGSVGElement` and patches only per-branch deltas on N-1 / action tab switches, saving a 12–28 MB SVG re-download and re-parse.

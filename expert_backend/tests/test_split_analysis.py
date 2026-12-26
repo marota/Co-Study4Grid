@@ -66,6 +66,7 @@ def test_run_analysis_step2_success(client, mock_rs):
         all_overloads=["LINE_1", "LINE_2"],
         monitor_deselected=True,
         additional_lines_to_cut=[],
+        stream_actions=False,
     )
 
 def test_run_analysis_step1_error(client, mock_rs):

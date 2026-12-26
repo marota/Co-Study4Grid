@@ -25,6 +25,9 @@ expert_backend/
 │                              # install_context_map_routes(app). No network lock:
 │                              # served from the snapshot taken at /api/config.
 │                              # See docs/features/context-tab.md
+├── state_table_api.py         # POST /api/state-table — the Table of each tab —,
+│                              # registered via install_state_table_routes(app).
+│                              # See docs/features/state-tables.md
 ├── game_api.py                # Game Mode routes (log-solution / lever-stats /
 │                              # player-sessions / session-record),
 │                              # registered via install_game_routes(app[, prefix]) —
@@ -48,7 +51,7 @@ expert_backend/
 │   │                              # _extract_network_zip), branch / VL / nominal-
 │   │                              # voltage queries
 │   ├── recommender_service.py     # RecommenderService singleton — orchestrates
-│   │                              # analysis. Composes the three mixins below.
+│   │                              # analysis. Composes the five mixins below.
 │   ├── diagram_mixin.py           # NAD/SLD orchestrator — delegates pure
 │   │                              # numerics to services/diagram/ helpers
 │   ├── diagram/                   # PR #104 decomposition (ex-diagram_mixin):
@@ -99,6 +102,23 @@ expert_backend/
 │   │   ├── overflow_cut.py        # - the lines the overflow graph cut, as a step-2
 │   │   │                          #   card (`disco_` ids, origin overflow_analysis)
 │   │   └── pdf_watcher.py         # - overflow PDF glob + mtime filter
+│   ├── parallel_simulation/       # The suggested actions simulated several at a time,
+│   │   │                          # by processes beside the server that hold the same
+│   │   │                          # study (`context["simulate_actions"]` of the
+│   │   │                          # recommender) — same results, see
+│   │   │                          # docs/performance/parallel-action-simulation.md
+│   │   ├── helpers.py             # - SimulationHelpers: started at the first
+│   │   │                          #   contingency, shares the actions out, takes back
+│   │   │                          #   what a process cannot do; stopped by reset()
+│   │   ├── channel.py             # - one process seen from the server (pickles on
+│   │   │                          #   its standard input / output)
+│   │   ├── helper_process.py      # - what it runs: load the study, follow the
+│   │   │                          #   contingency, simulate
+│   │   ├── helper_count.py        # - how many: processors, memory, grid, or
+│   │   │                          #   COSTUDY4GRID_SIMULATION_HELPERS (0 for a player
+│   │   │                          #   of the gateway, and in the tests)
+│   │   └── variants.py            # - their states solved on the server's network after
+│   │                              #   the result event, for the diagrams
 │   ├── simulation_mixin.py        # Manual-action + superposition orchestrator
 │   ├── simulation_helpers.py      # PR #104 decomposition — stateless helpers
 │   │                              # (setpoint math incl. redispatch, PST parsing,
@@ -117,11 +137,40 @@ expert_backend/
 │   │                              # RecommenderService (explicit composition);
 │   │                              # update_config / reset call
 │   │                              # _apply_model_settings / _reset_model_settings
+│   ├── state_table_mixin.py       # The Table of the N / N-1 / action states:
+│   │                              # get_state_table positions the variants (N, the
+│   │                              # contingency's, the action's) under the network
+│   │                              # lock and restores them; state_tables/ builds
+│   │                              # the rows
+│   ├── state_tables/              # The rows of the tabs' tables, pure:
+│   │   ├── places.py              # - TableMeta: display names, nominal voltages,
+│   │   │                          #   RTE region / country of a voltage level (the
+│   │   │                          #   Context tab's zoning), types of the plants
+│   │   │                          #   matched onto untyped generators
+│   │   ├── branch_rows.py         # - Flows: every branch of a state (lines, 2WT,
+│   │   │                          #   PST, 3WT, tie / boundary lines, HVDC), its flow
+│   │   │                          #   at end 1 and its loading, + their changes
+│   │   ├── injection_rows.py      # - Injections: every generator, battery, load and
+│   │   │                          #   exchange, its MW, status, set point, limits; what
+│   │   │                          #   a connected one without a flow means per state
+│   │   ├── consignation_rows.py   # - Consigned lines: the Context snapshot's, their
+│   │   │                          #   rating, the circuits left beside them
+│   │   └── context_tables.py      # - the Context tab's two tables, from its snapshot
+│   │                              #   (no variant, no lock). One-way: context_map
+│   │                              #   never imports this package
+│   ├── injections.py              # Generators, batteries and loads as one table
+│   │                              # (injection_frame / read_injections), in the
+│   │                              # operator's signs — a production and a consumption
+│   │                              # positive. Read by the state tables and by the
+│   │                              # Context snapshot; imports neither
 │   ├── service_lock.py            # D3 (2026-07) — concurrency ownership for
 │   │                              # the shared Network: @with_network_lock /
 │   │                              # @with_network_lock_stream decorators over
 │   │                              # the variant-switching entry points. See the
 │   │                              # "Concurrency ownership" section below.
+│   ├── study_gc.py                # freeze_study (end of /api/config) /
+│   │                              # unfreeze_study (reset()): the loaded study
+│   │                              # kept out of the garbage collector's way
 │   ├── api_errors.py              # D2 (2026-07) — unified {detail, code} error
 │   │                              # envelope: AppHTTPException + the three
 │   │                              # FastAPI exception handlers installed by
@@ -172,7 +221,8 @@ expert_backend/
 │   │                              # PORTED (no Carte-Front dependency):
 │   │   ├── snapshot.py            # - capture_snapshot: pypowsybl tables read once
 │   │   │                          #   at /api/config (regionCvg / genreCvg are
-│   │   │                          #   property columns), before the NAD prefetch
+│   │   │                          #   property columns), before the NAD prefetch;
+│   │   │                          #   keeps every injection for the tab's table
 │   │   ├── aggregate.py           # - mesh (RTE regions, else countries), production
 │   │   │                          #   by type, consumption, inter-zone transfers
 │   │   ├── nuclear.py             # - nuclear units layer (plants at real coords,
@@ -308,9 +358,9 @@ module-level singletons**: `network_service` (raw pypowsybl Network +
 metadata queries) and `recommender_service` (everything that needs
 analysis state — base network, action dictionary, observation cache,
 last-result, NAD prefetch, layout cache, …). `RecommenderService`
-inherits from four mixins (`DiagramMixin`, `AnalysisMixin`,
-`SimulationMixin`, `ModelSelectionMixin`) each owning a slice of
-behaviour but operating on the same `self`. The composition is
+inherits from five mixins (`DiagramMixin`, `AnalysisMixin`,
+`SimulationMixin`, `StateTableMixin`, `ModelSelectionMixin`) each owning a
+slice of behaviour but operating on the same `self`. The composition is
 intentional: state lifecycle (`__init__`, `reset`, `update_config`)
 stays in `recommender_service.py` and the mixins reach into it through
 `self`. Treat the mixins as one class split across files for
@@ -328,7 +378,7 @@ shipped two mirror-drift bugs.
 **Mixin → helper-package decomposition (PR #104 / #106).** Each
 mixin is now a **thin orchestrator** that delegates stateless pure
 numerics to sibling packages: `services/diagram/` (7 modules),
-`services/analysis/` (4 modules), and `services/simulation_helpers.py`
+`services/analysis/` (8 modules), and `services/simulation_helpers.py`
 (14 free functions). The split keeps the mixins manageable while
 preserving `@patch` compatibility — helpers that need service
 collaborators (`get_virtual_line_flow`, `run_analysis`, …) accept
@@ -378,7 +428,9 @@ player behind the gateway, see "Multi-player gateway" below). Three primitives i
    `@with_network_lock_stream` (holds the lock per resumption, not
    across `yield`s — and acquires/releases inside one `__next__` so
    Starlette's per-`next()` threadpool hopping is safe). **Any new
-   method that switches variants MUST wear one of these.**
+   method that switches variants MUST wear one of these** — the analysis
+   too: its observations are variants of the shared Network.
+   `test_service_concurrency.py` checks every method a route calls.
    `/api/config` additionally wraps its `reset → load → update`
    sequence in `recommender_service.network_lock()`.
 2. **Study-mutation busy gate** (`try_begin_study_mutation` /
@@ -529,6 +581,14 @@ follow-ups in
   `_layout_cache` regression fixed on
   `claude/fix-grid-layout-reset-8TYEV`).
 
+- **Garbage collector**: `/api/config` ends with `freeze_study()`
+  (`services/study_gc.py`): the study leaves the collector's view, which
+  would walk its several hundred thousand objects at every full collection.
+  `reset()` starts with `unfreeze_study()`: what is frozen and holds itself
+  in a cycle, the network included, is not freed before that. So whatever a
+  study replaces along the way (an analysis, a diagram) belongs after the
+  load, as it does today.
+
 - **Drain order matters**: `reset()` calls
   `_drain_pending_base_nad_prefetch()` FIRST so a still-running
   prefetch thread cannot finish after reset and write into the next
@@ -569,6 +629,13 @@ Diagram & topology:
   Each also carries `branch_loading` (and, N-1 / action, `loading_deltas`)
   for the SLD's Loading % view — read grid-wide like the NAD's, narrowed to
   the voltage level's branches (`_keep_sld_branches`).
+- `POST /api/state-table` — the Table of a tab, or of an action card
+  (`state_table_api.py`): every branch (`flows`) or every injection
+  (`injections`) of N, of the contingency beside N, of an action beside its
+  contingency (`StateTableMixin.get_state_table`, network lock); the
+  situation's `injections` / `consignations` for the Context tab
+  (`services/state_tables/context_tables.py`, from its snapshot, no lock). See
+  `docs/features/state-tables.md`.
 - `POST /api/sld-topology-preview` — re-renders the VL SLD with the
   user's staged switch overrides applied on a throwaway variant
   (topological-colouring, NO load flow). Response carries
@@ -583,7 +650,11 @@ Analysis:
   model-swap fast path. Its results do not replace the actions already
   simulated on the contingency in `_last_result` (each entry records its
   `contingency`): a first guess keeps its variant diagrams, NAD and SLD
-  (`_with_earlier_simulations`).
+  (`_with_earlier_simulations`). With `stream_actions`, an `action` event per
+  action comes before `result`, as soon as it is assessed
+  (`services/analysis/step2_actions.py`): the action joins `_last_result`
+  first, since a click on its card asks for its diagram. The network lock is
+  held up to each event, free between two.
 - `POST /api/run-analysis` — single-step legacy NDJSON stream.
 - `GET  /api/models` — list registered recommender models.
 - `POST /api/recommender-model` — lightweight swap of the active
@@ -713,9 +784,13 @@ service itself.
 clean N-state baseline (NEVER from the current working variant — that
 could inherit modifications from a prior action simulation). They run
 the AC load flow with `_run_ac_with_fallback`, which retries in slow
-mode if `PYPOWSYBL_FAST_MODE` is on and AC fails. Variant cache is on
-`self._lf_status_by_variant` so `get_n1_diagram` reuses the LF status
-without re-running.
+mode if `PYPOWSYBL_FAST_MODE` is on and AC fails, then gives its flow to a
+transformer with both ends on one node (the recommender's
+`complete_loop_flows`: the load flow leaves it out, which reads as 0 %).
+How each variant's load flow ended — N's included — is kept in
+`self._lf_status_by_variant` (`_keep_lf_status`), so `get_n1_diagram` and
+the state tables read it (`_lf_status_for_variant`) without re-running the
+load flow.
 
 `_ensure_n_state_ready()` and `_ensure_n1_state_ready()` are guards
 called at the entry of analysis / simulation endpoints. They join any

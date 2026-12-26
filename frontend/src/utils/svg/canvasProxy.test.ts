@@ -131,12 +131,14 @@ const fakeComputedStyle = (el: Element): Partial<CSSStyleDeclaration> => {
     }
     if (el.tagName.toLowerCase() === 'polyline') {
         const contingency = /nad-contingency-highlight/.test(parentCls);
+        const inspected = /nad-inspected/.test(parentCls);
         const halo = contingency || /nad-overloaded/.test(parentCls);
         return {
             ...base,
-            stroke: contingency ? 'rgb(255, 255, 0)' : halo ? 'rgb(255, 165, 0)' : /300to500/.test(cls) ? 'rgb(255, 0, 0)' : 'rgb(0, 128, 0)',
-            // App.css: the contingency halo is 1.7 × `--nad-halo-w`, the others 1 ×.
-            strokeWidth: contingency ? '40.8px' : halo ? '24px' : '5px', fill: 'none',
+            stroke: inspected ? 'rgb(30, 64, 175)' : contingency ? 'rgb(255, 255, 0)' : halo ? 'rgb(255, 165, 0)' : /300to500/.test(cls) ? 'rgb(255, 0, 0)' : 'rgb(0, 128, 0)',
+            // App.css: the contingency halo is 1.7 × `--nad-halo-w`, the inspected
+            // element's outline 0.75 ×, the others 1 ×.
+            strokeWidth: inspected ? '18px' : contingency ? '40.8px' : halo ? '24px' : '5px', fill: 'none',
             getPropertyValue: (p: string) => (p === 'vector-effect' ? 'non-scaling-stroke' : p === '--nad-halo-w' ? '24px' : ''),
         };
     }
@@ -348,6 +350,24 @@ describe('buildCanvasProxy', () => {
         ctx.calls = [];
         proxy.draw({ x: 0, y: 0, w: 100, h: 80 }); // zoomed 10×
         expect(width('rgb(255, 255, 0)')).toBeCloseTo(4.08);
+        expect(width('rgb(255, 165, 0)')).toBeCloseTo(2.4);
+    });
+
+    it("draws the inspected element's outline over the halos, narrower than them at every zoom", () => {
+        const { container, svg } = buildDiagram();
+        svg.querySelector('#nad-background-layer')!.insertAdjacentHTML('beforeend', `
+            <g class="nad-inspected nad-highlight-clone" style="visibility: visible">
+                <polyline class="nad-vl300to500 nad-edge-path" points="10,0 110,0"></polyline>
+            </g>`);
+        const haloWidth = (vb: { w: number }) => (vb.w >= 1000 ? 50 : 24);
+        const proxy = buildCanvasProxy(svg, container, { x: 0, y: 0, w: 1000, h: 800 }, { overviewCache: false, haloWidth });
+        const width = (colour: string) => opsOf(ctx.calls, 'stroke').find(c => c.style === colour)!.lineWidth!;
+        proxy.draw({ x: 0, y: 0, w: 1000, h: 800 });
+        expect(opsOf(ctx.calls, 'stroke').slice(0, 2).map(c => c.style)).toEqual(['rgb(255, 165, 0)', 'rgb(30, 64, 175)']);
+        expect(width('rgb(30, 64, 175)')).toBeCloseTo(37.5);
+        ctx.calls = [];
+        proxy.draw({ x: 0, y: 0, w: 100, h: 80 }); // zoomed 10×
+        expect(width('rgb(30, 64, 175)')).toBeCloseTo(1.8);
         expect(width('rgb(255, 165, 0)')).toBeCloseTo(2.4);
     });
 

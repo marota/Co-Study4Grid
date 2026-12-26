@@ -61,7 +61,7 @@ Grouped by domain. Each item lists the primary React source file(s)
 - **Step 1**: detect N-1 overloads — `hooks/useAnalysis.ts`, `/api/run-analysis-step1`
 - **Overload selection panel** — multi-select checkboxes on detected overloads — `components/OverloadPanel.tsx`
 - **`monitor_deselected` toggle** — widen analysis scope to deselected overloads — `components/OverloadPanel.tsx`
-- **Step 2 streaming run** — NDJSON with early `pdf` event then `result` event — `hooks/useAnalysis.ts`, `/api/run-analysis-step2`
+- **Step 2 streaming run** — NDJSON with early `pdf` event, an `action` event per assessed action, then the `result` event — `hooks/useAnalysis.ts`, `/api/run-analysis-step2`
 
 #### Action Feed (sidebar)
 - **Action cards** — one per action, colour-coded by bucket — `components/ActionCard.tsx`, `components/ActionFeed.tsx`

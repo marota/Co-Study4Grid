@@ -59,6 +59,8 @@ export interface SuggestionRevealArgs {
   selectedActionIds: ReadonlySet<string>;
   rejectedActionIds: ReadonlySet<string>;
   analysisLoading: boolean;
+  /** The suggestions are displayed while the analysis still assesses others. */
+  liveDisplay?: boolean;
   /** Settings → "Suggestions shown at first" — also the "Show N more" step. */
   step: number;
   /** Action under review (its variant diagram is open). Its card is never hidden. */
@@ -75,6 +77,7 @@ interface RevealState {
 }
 
 const LOADING_BATCH = 'analysis-loading';
+const LIVE_BATCH = 'analysis-live';
 const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
@@ -87,22 +90,28 @@ const NO_IDS: ReadonlySet<string> = new Set();
  * action.
  *
  * The window resets on each new batch of suggestions: an analysis run
- * (while it runs, then on display), a session reload, a cleared study.
+ * (while it runs, then on display), a session reload, a cleared study. It
+ * holds while suggestions displayed during the analysis are joined by the next
+ * ones.
  */
 export function useSuggestionReveal(args: SuggestionRevealArgs): SuggestionReveal {
   const {
     actions, actionScores, overviewFilters, monitoringFactor,
-    selectedActionIds, rejectedActionIds, analysisLoading, selectedActionId,
+    selectedActionIds, rejectedActionIds, selectedActionId, liveDisplay = false,
   } = args;
+  const analysisLoading = args.analysisLoading && !liveDisplay;
   const step = sanitizeRevealStep(args.step);
 
   // `action_scores` is replaced by every analysis display and session
   // reload, and kept across star / reject / re-simulation edits.
-  const batch = analysisLoading ? LOADING_BATCH : (actionScores ?? null);
+  // Suggestions displayed during the analysis stay the same batch when it ends.
+  const batch = analysisLoading ? LOADING_BATCH : liveDisplay ? LIVE_BATCH : (actionScores ?? null);
   const [state, setState] = useState<RevealState>({ batch, count: null, extraIds: NO_IDS });
   let current = state;
   if (state.batch !== batch) {
-    current = { batch, count: null, extraIds: NO_IDS };
+    current = state.batch === LIVE_BATCH && !analysisLoading
+      ? { ...state, batch }
+      : { batch, count: null, extraIds: NO_IDS };
     setState(current);
   }
 

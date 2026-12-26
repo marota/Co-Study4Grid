@@ -991,4 +991,120 @@ describe('useAnalysis', () => {
             expect(s2Start.details.monitor_deselected).toBe(false);
         });
     });
+
+    describe('actions received one by one', () => {
+        const action = (maxRho: number) => ({
+            description_unitaire: 'Reco', rho_before: [1.2], rho_after: [maxRho],
+            max_rho: maxRho, max_rho_line: 'LINE_A', is_rho_reduction: true,
+        });
+        const actionEvent = (id: string, done: number, maxRho: number) => ({
+            type: 'action', action_id: id, action: action(maxRho), done, total: 2,
+            lines_overloaded: ['LINE_A'], active_model: 'expert',
+        });
+        const RESULT = {
+            type: 'result', actions: { a1: action(0.9), a2: action(0.8) }, active_model: 'expert',
+            action_scores: { line_disconnection: { scores: { a1: 1, a2: 2 } } },
+            lines_overloaded: ['LINE_A'], message: 'Done', dc_fallback: false,
+        };
+
+        /** A run whose events the test sends itself. */
+        async function startRun() {
+            mockRunAnalysisStep1.mockResolvedValue({ can_proceed: true, lines_overloaded: ['LINE_A'], message: '' });
+            let stream!: ReadableStreamDefaultController<Uint8Array>;
+            let closed = false;
+            mockRunAnalysisStep2Stream.mockResolvedValue({
+                body: new ReadableStream<Uint8Array>({ start(c) { stream = c; }, cancel() { closed = true; } }),
+            });
+            const suggested = { ids: new Set<string>() };
+            const setSuggested = (v: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+                suggested.ids = typeof v === 'function' ? v(suggested.ids) : v;
+            };
+            const hook = renderHook(() => useAnalysis());
+            let run!: Promise<void>;
+            await act(async () => {
+                run = hook.result.current.handleRunAnalysis(['BRANCH_A'], vi.fn(), setSuggested);
+                await new Promise(r => setTimeout(r, 0));
+            });
+            const flush = () => new Promise(r => setTimeout(r, 0));
+            return {
+                hook, suggested, isClosed: () => closed,
+                send: (event: object) => act(async () => {
+                    stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\n'));
+                    await flush();
+                }),
+                end: () => act(async () => { stream.close(); await run; }),
+            };
+        }
+
+        it('counts them, without showing any until asked', async () => {
+            const { hook, send, end, suggested } = await startRun();
+            expect(hook.result.current.assessment).toBeNull();
+            await send(actionEvent('a1', 1, 0.9));
+            expect(hook.result.current.assessment).toEqual({ done: 1, total: 2, ready: 1, displayed: false });
+            expect(hook.result.current.result?.actions ?? {}).toEqual({});
+            expect(hook.result.current.pendingAnalysisResult).toBeNull();
+            expect(suggested.ids.size).toBe(0);
+            await send(RESULT);
+            await end();
+            expect(hook.result.current.assessment).toBeNull();
+            expect(Object.keys(hook.result.current.pendingAnalysisResult!.actions)).toEqual(['a1', 'a2']);
+        });
+
+        it('joins the next ones to those displayed, then settles on the result', async () => {
+            const { hook, send, end, suggested } = await startRun();
+            await send(actionEvent('a1', 1, 0.9));
+            const setActiveTab = vi.fn();
+            act(() => hook.result.current.handleDisplayPrioritizedActions(new Set(), setActiveTab));
+            expect(setActiveTab).toHaveBeenCalledWith('overflow');
+            expect(Object.keys(hook.result.current.result!.actions)).toEqual(['a1']);
+            expect(hook.result.current.assessment?.displayed).toBe(true);
+            await send(actionEvent('a2', 2, 0.8));
+            expect(Object.keys(hook.result.current.result!.actions)).toEqual(['a1', 'a2']);
+            expect([...suggested.ids]).toEqual(['a1', 'a2']);
+            await send(RESULT);
+            await end();
+            const { result, pendingAnalysisResult, analysisLoading } = hook.result.current;
+            expect(analysisLoading).toBe(false);
+            expect(pendingAnalysisResult).toBeNull();
+            expect(result!.action_scores).toEqual(RESULT.action_scores);
+            expect(result!.actions.a2).toMatchObject({ max_rho: 0.8, origin: 'expert', is_manual: false });
+            const types = interactionLogger.getLog().map(e => e.type);
+            expect(types.filter(t => t === 'prioritized_actions_displayed')).toHaveLength(1);
+        });
+
+        it('keeps the displayed ones when the operator cancels, and forgets the others', async () => {
+            const shown = await startRun();
+            await shown.send(actionEvent('a1', 1, 0.9));
+            act(() => shown.hook.result.current.handleDisplayPrioritizedActions(new Set()));
+            await act(async () => { shown.hook.result.current.cancelAnalysis(); await new Promise(r => setTimeout(r, 0)); });
+            expect(shown.hook.result.current.analysisLoading).toBe(false);
+            expect(Object.keys(shown.hook.result.current.result!.actions)).toEqual(['a1']);
+            expect(toastMessages('info')).toEqual(['Analysis cancelled. Suggested actions kept: 1.']);
+
+            notifications.clear();
+            const hidden = await startRun();
+            await hidden.send(actionEvent('a1', 1, 0.9));
+            await act(async () => { hidden.hook.result.current.cancelAnalysis(); await new Promise(r => setTimeout(r, 0)); });
+            expect(hidden.hook.result.current.result?.actions ?? {}).toEqual({});
+            expect(hidden.hook.result.current.pendingAnalysisResult).toBeNull();
+            expect(hidden.hook.result.current.assessment).toBeNull();
+            expect(toastMessages('info')).toEqual(['Analysis cancelled.']);
+        });
+
+        it('leaves the next contingency alone when it changes meanwhile', async () => {
+            const { hook, send, isClosed } = await startRun();
+            await send(actionEvent('a1', 1, 0.9));
+            act(() => hook.result.current.handleDisplayPrioritizedActions(new Set()));
+            await act(async () => {
+                hook.result.current.abandonAnalysis();
+                hook.result.current.setResult(null);
+                await new Promise(r => setTimeout(r, 0));
+            });
+            expect(isClosed()).toBe(true);
+            expect(hook.result.current.result).toBeNull();
+            expect(hook.result.current.pendingAnalysisResult).toBeNull();
+            expect(hook.result.current.analysisLoading).toBe(false);
+            expect(toastMessages('info')).toEqual([]);
+        });
+    });
 });

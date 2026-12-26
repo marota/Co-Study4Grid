@@ -121,16 +121,17 @@ type InteractionType =
   | 'compare_modal_opened'         // User opened the Compare Actions table
   | 'compare_modal_closed'         // User closed the Compare Actions table
   | 'compare_modal_sorted'         // User sorted the Compare Actions table by a loading column
-  // === Action branch table (the card's Table) ===
-  | 'branch_table_opened'          // User opened an action's Table (every branch, N-1 → after)
-  | 'branch_table_action_changed'  // The open table followed the card now on view
-  | 'branch_table_detached'        // User opened the table in a window of its own
-  | 'branch_table_attached'        // User brought it back into the app (floating)
-  | 'branch_table_closed'          // User closed it
+  // === State tables (the ▤ of the tabs and of the action cards) ===
+  | 'state_table_opened'           // User opened the table of a state (Context, N, N-1, action)
+  | 'state_table_state_changed'    // The open table now reads another state, or another action
+  | 'state_table_view_changed'     // User switched its view: Flows / Injections / Consigned lines
+  | 'state_table_detached'         // The table moved into a window of its own
+  | 'state_table_attached'         // User brought it back into the app (floating)
+  | 'state_table_closed'           // User closed it, or its state went away
+  | 'state_table_sorted'           // User sorted it by a column
+  | 'state_table_filtered'         // User changed its filters (logged once the typing pauses)
+  | 'state_table_exported'         // User exported the rows shown as CSV
   | 'table_window_moved'           // Manual Selection / Combine moved into its own window, or back
-  | 'branch_table_sorted'          // User sorted it by a column
-  | 'branch_table_filtered'        // User changed its filters (logged once the typing pauses)
-  | 'branch_table_exported'        // User exported the rows shown as CSV
   // === Visualization ===
   | 'diagram_tab_changed'          // User switched tab (context / n / contingency / overflow / action)
   | 'tab_detached'                 // User detached a viz tab into its own browser window
@@ -155,6 +156,7 @@ type InteractionType =
   | 'context_layer_toggled'        // User ticked / unticked a legend layer (consignations, 400/225 kV outline)
   | 'context_filter_changed'       // User chose which units (nuclear plants, production sites) the legend draws — by type, and by least load
   | 'context_view_changed'         // User moved the situation map (buttons, wheel, drag, double-click, Zoom to contingency)
+  | 'context_mark_cleared'         // User removed the mark a row of the tab's table left on the map
   // === Action Overview Diagram ===
   | 'overview_shown'               // The actions overview (Overflow Analysis & Actions, Geo) became visible
   | 'overview_hidden'              // The actions overview hidden (tab switched / Hierarchical)
@@ -180,6 +182,8 @@ type InteractionType =
   | 'overflow_layer_toggled'       // Layer-toggle gesture inside the overflow iframe sidebar
   | 'overflow_select_all_layers'   // Select-all / Unselect-all link in the overflow iframe sidebar
   | 'overflow_node_double_clicked' // Double-click on an overflow-graph node (either view), or a click on its name / a double-click on its ring in the Geo view → SLD drill-down on its VL
+  | 'overflow_loop_selected'       // Click on a line of a null-flow path in the Geo view → its reconnection loop lit, the rest dimmed
+  | 'overflow_loop_cleared'        // The selected reconnection loop let go (Show all, Esc, its line again, empty space)
   // === SLD Overlay ===
   | 'sld_overlay_opened'           // An SLD opened (VL double-click, pin, overflow node, feeder name, lever…)
   | 'sld_overlay_tab_changed'      // User switched SLD tab (n / n-1 / action)
@@ -267,7 +271,7 @@ Each event's `details` field contains **all parameters needed to replay** the us
 | `additional_line_to_cut_toggled` | `{ line: string, selected: bool }` | Add/remove an extra "line to cut" beyond the detected overloads |
 | `analysis_step2_started` | `{ element, selected_overloads: string[], all_overloads: string[], monitor_deselected: bool, additional_lines_to_cut?: string[] }` | Click "Resolve Selected Overloads" |
 | `analysis_step2_completed` | `{ n_actions: number, action_ids: string[], dc_fallback: bool, message: string, pdf_url: string\|null, active_model: string\|null, compute_overflow_graph: boolean\|null }` — `active_model` echoes the recommender id that actually produced the action set on the backend; `compute_overflow_graph` echoes whether the overflow analysis graph was generated for this run. Both are sourced from the final `result` event of the step-2 NDJSON stream, `pdf_url` from it or the earlier `pdf` event. (Until 2026-11 the event carried only `n_actions`.) | *(wait point)* |
-| `prioritized_actions_displayed` | `{ n_actions: number }` — the number of actions found (the subtitle under the button) | Click the **📊 Show prioritized actions** button (labelled "Display N prioritized actions" before the progressive reveal) |
+| `prioritized_actions_displayed` | `{ n_actions: number }` — the number of actions found (the subtitle under the button). Pressed while step 2 still runs, the number assessed so far: the event then precedes `analysis_step2_completed`, whose `action_ids` are those on display once the run ends. A replay that waits for the completion before clicking ends on the same display | Click the **📊 Show prioritized actions** button (labelled "Display N prioritized actions" before the progressive reveal) |
 | `suggestions_show_more` | `{ step: number, n_shown: number }` — the Suggested Actions list reveals its cards progressively (first `n_initial_suggestions` cards after the display). `step` is the batch the button reveals (the **Suggestions Shown at First** setting); `n_shown` is the number of suggested cards listed after the click. A pin click / selection that reveals one hidden card logs no event of its own: it follows from `overview_pin_clicked` / `overflow_pin_clicked` / `action_selected`. | Click **Show N more** under the Suggested Actions list (or in the Compare Actions table's footer — same handler) |
 | `suggestions_show_all` | `{ n_shown: number }` — every suggested card is listed after the click. | Click **Show all** under the Suggested Actions list (or in the Compare Actions table's footer — same handler) |
 | `recommender_model_changed` | `{ model: string, source?: 'action_feed' \| 'settings' }` — `model` is the new recommender registry id the operator selected. `source` identifies which dropdown changed: the selector above the Analyze & Suggest button (`'action_feed'`) or the Settings → Recommender tab (`'settings'` — logged since 2026-11 only; older logs have no event for that dropdown). The change is pushed to the backend via `POST /api/recommender-model` so the **next** analysis run uses it — replay must therefore emit this event *before* the following `analysis_step2_started`. | Pick a model in the dropdown above Analyze & Suggest, or in Settings → Recommender |
@@ -311,18 +315,32 @@ Each event's `details` field contains **all parameters needed to replay** the us
 | `compare_modal_closed` | `{}` — ✕, Close, Escape or a click on the backdrop. | Close the table |
 | `compare_modal_sorted` | `{ column: 'overload' \| 'max', direction: 'asc' \| 'desc' }` — the table sorted by the loading of the contingency's overloaded line still the most loaded (`overload`) or by the max loading (`max`); a first click sorts ascending, a second one flips it. Each opening starts sorted by `max` ascending, the feed's own order — a sort does not carry over to the next opening. | Click the column's *Loading* header |
 
-### Action branch table (the card's *Table*)
+### State tables (the ▤ of the tabs and of the action cards)
+
+One window reads the state of a tab ([`state-tables.md`](state-tables.md)).
+Every event says which one is on screen: `state` ∈ `context`, `n`,
+`contingency`, `action`; `view` ∈ `flows`, `injections`, `consignations`
+(the Context tab's *Consigned lines*); `action_id`, the action whose result
+is read, `null` for the other states — written `…` below.
 
 | Event | Details | Replay Action |
 |-------|---------|---------------|
-| `branch_table_opened` | `{ action_id: string }` — the table opens on that action (a card's **Table** pictogram, which also views the card): every branch's flow and loading in N-1 and after the action, in a floating panel over the diagrams. | Click **Table** in the action card's rail |
-| `branch_table_action_changed` | `{ action_id: string }` — the open table now shows that action: it follows the card on view (a card clicked, its Table pictogram, or a branch of the table zoomed on in another action). | View that action's card |
-| `branch_table_detached` | `{ action_id, auto? }` — **⧉ Own window**: the table moves into a browser window of its own (another screen, beside the app). `auto: true` — no gesture: it opened there by itself, *Tables beside the app* on (the free part of the app's screen, else the other screen). | Click **⧉ Own window** (none with `auto`) |
-| `branch_table_attached` | `{ action_id }` — **⇲ Back into the app**: the table floats over the network visualisation again. | Click **⇲ Back into the app** |
-| `branch_table_closed` | `{ action_id: string }` — ✕ in its title bar, its own window closed, or its action leaving the feed (a new contingency or analysis). A row click no longer closes it: it zooms the action's diagram on the branch, logged as the card's `asset_clicked` (`tab: 'action'`). | Close the table |
-| `branch_table_sorted` | `{ column: string, direction: 'asc' \| 'desc' }` — `column` ∈ `name`, `kind`, `kv`, `vl1_name`, `region1`, `country1`, `vl2_name`, `region2`, `country2`, `p_before`, `p_after`, `p_delta`, `loading_before`, `loading_after`, `loading_delta`. A first click sorts a figure largest first (flows and changes by their amplitude), a text A → Z; a second one flips it. Each opening starts on `loading_delta`, `desc`. | Click the column's header |
-| `branch_table_filtered` | `{ action_id, text: { name?, vl1_name?, vl2_name?: string }, kinds: string[], voltages: number[], zones: { region1?, region2?, country1?, country2?: string[] }, either_end: bool, cross_border: bool, thresholds: { [column]: string } }` — the whole filter state, logged once the operator pauses (0.8 s), not per keystroke: the filter under each column's header (the text typed under *Branch* / an end's *Substation*, the values picked under *Type* (`line`, `transformer`, `pst`, `transformer3`, `tie_line`, `dangling`, `hvdc`) / *kV* / *Region* / *Ctry*, the threshold under a figure — `50`, `+5`, `-5`, `<20`, see [`action-card.md`](action-card.md#the-table--every-branch-before-and-after-the-action)), and the toolbar's *End filters match either end* and *Cross-border only*. The filters carry over to the next action's table. | Set the filters to this state |
-| `branch_table_exported` | `{ action_id, n_rows: number }` — the rows shown, downloaded as CSV. | Click **Export CSV** |
+| `state_table_opened` | `{ state, view, action_id }` — the table opens on that state: a tab's **Table** pictogram, which brings the tab into view, or an action card's, which views the card. `view` is the state's first one (`flows`; `injections` for `context`). | Click **▤** on the tab, or in the action card's rail |
+| `state_table_state_changed` | `{ state, view, action_id }` — the open table now reads that state: the one pressed in its title, ▤ of another tab or of another card, or, on an action, the card now on view. `view` stays the one the operator picked or worked in where the state has it, else it is the state's first. | Press the state in the table's title, or view that action's card |
+| `state_table_view_changed` | `{ state, view, action_id }` — the other view of the same state. | Click **Flows** / **Injections** / **Consigned lines** |
+| `state_table_detached` | `{ …, auto: bool }` — **⧉ Own window**: the table moves into a browser window of its own (another screen, beside the app). `auto: true` — no gesture: it opened there by itself, *Tables beside the app* on (the free part of the app's screen, else the other screen). | Click **⧉ Own window** (none with `auto`) |
+| `state_table_attached` | `{ … }` — **⇲ Back into the app**: the table floats over the network visualisation again. | Click **⇲ Back into the app** |
+| `state_table_closed` | `{ … }` — ✕ in its title bar, the tab's ▤ again, its own window closed, or its state gone (another study, the contingency cleared, the action out of the feed). A row click does not close it: it shows the element on the state's tab, logged as an `asset_clicked`. | Close the table |
+| `state_table_sorted` | `{ …, column: string, direction: 'asc' \| 'desc' }` — `column` ∈, for `flows`: `name`, `kind`, `kv`, `vl1_name`, `region1`, `country1`, `vl2_name`, `region2`, `country2`, `p_before`, `p_after`, `p_delta`, `loading_before`, `loading_after`, `loading_delta`; for `injections`: `name`, `type`, `vl_name`, `region`, `country`, `kv`, `status`, `p_before`, `p_after`, `p_delta`, `target`, `p_min`, `p_max`, `p_share`; for `consignations`: `flows`' down to `country2`, then `rating_mva`, `limit_a`, `circuits`. A first click sorts a figure largest first (flows, powers and changes by their amplitude), a text A → Z; a second one flips it. Each opening starts on the view's own sort: `loading_delta` for an action's flows, `loading_after` for another state's; `p_delta` for injections beside another state's, `p_after` for a state on its own; `rating_mva` — all `desc`. | Click the column's header |
+| `state_table_filtered` | `{ …, text: { [column]: string }, picks: { [column]: string[] }, thresholds: { [column]: string }, options: string[] }` — the whole filter state of the view, logged once the operator pauses (0.8 s), not per keystroke: the words typed under *Branch* / *Injection* / *Consigned* and a *Substation*; the values picked under the other columns — *Type* (`line`, `transformer`, `pst`, `transformer3`, `tie_line`, `dangling`, `hvdc`; an injection's `nuclear`, `gas`, …, `load`), *kV*, *Region*, *Ctry*, *Status* (`in_service`, `lost`, `back`, `disconnected`, `off_voltage`), *Circuits left* —, and under `family` the injections' All / Production / Consumption / Exchanges (none, or one of `production`, `consumption`, `exchange`); the threshold under a figure — `50`, `+5`, `-5`, `<20`, see [`state-tables.md`](state-tables.md#filters-sort-export--alike-in-the-three-views); and the toolbar's boxes ticked: `either_end` (*End filters match either end*), `cross_border` (*Cross-border only*). The filters of a view carry over to the next state and the next opening, until another study. | Set the filters to this state |
+| `state_table_exported` | `{ …, n_rows: number }` — the rows shown, downloaded as CSV. | Click **Export CSV** |
+
+**Older logs** (21–22 December 2026) name the action card's Table alone, with
+`branch_table_*` events: replay each as the `state_table_*` one of the same
+name with `state: 'action'`, `view: 'flows'` — `branch_table_action_changed` as
+`state_table_state_changed`. In `branch_table_filtered`, `kinds`, `voltages`
+and `zones` are today's `picks` (`kind`, `kv` as strings, `region1`…), and
+`either_end` / `cross_border` its `options`.
 
 ### Table windows (Manual Selection, Combine Actions)
 
@@ -342,7 +360,7 @@ Each event's `details` field contains **all parameters needed to replay** the us
 | `view_mode_changed` | `{ mode: 'network'\|'delta', tab: TabId, scope: 'main'\|'detached'\|'sld' }` — Flow/Impacts is now per-tab AND per-window: toggling in a detached popup only affects that popup's tab. `scope: 'sld'`: switched from the SLD overlay's header (`tab` = its sub-tab, `contingency` or `action`) — the mode of the window the SLD shows in, whatever the tab: `window` names the detached tab whose window it is (its own mode — a Network (N) window's too, which only its SLD reads), `null` the main window. Never for the N tab, which has no Impacts (the reference state). (Before 2026-12 an SLD always showed in the main window, and these carried no `window`.) | Click Flows/Impacts toggle (`sld-view-mode-*` in the SLD) |
 | `flow_metric_changed` | `{ metric: 'p'\|'loading', tab: TabId, scope: 'main'\|'detached'\|'sld' }` — active power (MW) vs loading rate (% of the permanent limit), orthogonal to Flows/Impacts and scoped the same way (per tab, per window). `scope: 'sld'`: switched from the SLD overlay's header (`tab` = its sub-tab, `n` included) — the metric of the window the SLD shows in, whatever the tab (`window`: the detached tab whose window it is, `null` the main one). | Click MW / Loading % toggle (`sld-flow-metric-*` in the SLD) |
 | `voltage_range_changed` | `{ min: number, max: number }` (kV) | Drag voltage slider |
-| `asset_clicked` | `{ action_id: string, asset_name: string, tab: 'n'\|'contingency'\|'action' }` — `tab` is the destination tab for the zoom. When the click comes from the sticky contingency / overloads sidebar (`handleZoomOnActiveTab`), `tab` is set to the **currently active** diagram tab and `action_id` is the empty string — meaning "zoom this asset in place without switching tabs". | Click a rho-line badge or a sticky contingency / overload link |
+| `asset_clicked` | `{ action_id: string, asset_name: string, tab: 'context'\|'n'\|'contingency'\|'action' }` — `tab` is the destination tab for the zoom. When the click comes from the sticky contingency / overloads sidebar (`handleZoomOnActiveTab`), `tab` is set to the **currently active** diagram tab and `action_id` is the empty string — meaning "zoom this asset in place without switching tabs". A row of a state table logs it too, `tab` its state: an injection by its voltage level (`asset_name`) on the network diagrams; on the map (`tab: 'context'`), by its own id, its mark staying until another row or its ✕ — and the network tab opened next is framed on it (on its voltage level for an injection). | Click a rho-line badge, a sticky contingency / overload link, or the row of a state table |
 | `zoom_in` | `{ tab: TabId }` | Click + button |
 | `zoom_out` | `{ tab: TabId }` | Click - button |
 | `zoom_reset` | `{ tab: TabId }` | Click reset button |
@@ -361,6 +379,7 @@ Each event's `details` field contains **all parameters needed to replay** the us
 | `context_layer_toggled` | `{ layer: 'consignations' \| 'network', voltage?: '400 kV' \| '225 kV', visible: boolean }` — a legend box of the situation map. Ticking a `network` voltage also reads the outline once (`GET /api/context-map/network`). (`'nuclear'` and `'sites'` were boxes of earlier builds: the units are now filtered from the colour key, below.) | Tick / untick the box in the bottom-left legend |
 | `context_filter_changed` | `{ kind: 'toggle' \| 'solo' \| 'select_all' \| 'unselect_all' \| 'min_load', filiere?: ContextFiliere, shown: ContextFiliere[], min_load: number }` — a gesture on the legend that picks which units (nuclear plants and production sites) the map draws. The map opens on the overview, no unit drawn. `toggle` = a click on a type's row (show it, or hide it again), `solo` = a double-click (that type alone, or every type when it already was), `select_all` / `unselect_all` = the links above the key, `min_load` = the slider under the key — the least load, output over capacity, a site must have to be drawn (a drag is logged once, 400 ms after its last move); `filiere` is the row's type (absent for the links and the slider). `shown` is the set of types shown once the gesture is done (in the pies' order) and `min_load` the slider's value in % (0–100), so a replay sets the whole filter whatever the state before. | Click / double-click the type's row, the *Select all* / *Unselect all* link, or drag the slider, in the bottom-left legend |
 | `context_view_changed` | `{ gesture: 'zoom_in' \| 'zoom_out' \| 'reset' \| 'wheel' \| 'drag' \| 'focus_highlights', x, y, w, h }` — the map's viewBox after the gesture (its own frame, rounded to 0.01). `reset` = the 🔍 Unzoom button or a double-click on the map; `focus_highlights` = **Zoom to contingency**; a wheel burst is logged once it pauses (400 ms), a drag on release. The automatic framing on a new contingency is not logged. | Use that control, or wheel / drag the map to that viewBox |
+| `context_mark_cleared` | `{}` — the ✕ of *From the table: …*, the element a row of the tab's [table](state-tables.md#on-the-context-map) marked on the map (that click is an `asset_clicked` with `tab: 'context'`; the framing it does is not logged apart). | Click the ✕ of the card under the summary |
 
 ### Action Overview Diagram
 
@@ -398,6 +417,8 @@ The Overflow Analysis & Actions tab (Overflow Analysis before 2026-12). Its hier
 | `overflow_layer_toggled` | `{ key: string, label: string, visible: boolean }` — `key` is the canonical layer key (e.g. `"semantic:is_hub"`, `"color:coral"`); `label` is the human-readable sidebar label; `visible` is the new checkbox state (dim-instead-of-hide membership recomputed from this). | Tick / untick a layer checkbox in the iframe sidebar. |
 | `overflow_select_all_layers` | `{ visible: boolean }` — bulk-flip of every layer checkbox via the **Select all · Unselect all** link row above the layer list. | Click **Select all** or **Unselect all** in the iframe sidebar. |
 | `overflow_node_double_clicked` | `{ name: string }` — substation / VL name of the overflow-graph node whose SLD was opened. The parent's `onVlOpen` handler routes to the SLD overlay using the same path as a NAD VL double-click. (The event name predates the Geo view's name click: in Geo, **one click on a node's name** opens the SLD and logs it too, as does a double-click on its ring — a single click on the ring only zooms, logged by the view's own events. The replay re-opens the SLD either way.) | Double-click a node in the overflow graph (Hierarchical or Geo); in Geo, click a node's name. |
+| `overflow_loop_selected` | `{ line: string, loops: string[] }` — the Geo view: a click on a line of a null-flow path (a dashed reconnectable line, or a line on its way), which carries `reconnection_loops` (alphaDeesp ≥ 0.3.6). `line` is the line clicked, `loops` the open lines whose reconnection loops it lights: the clicked open line's own, else every loop the line is on. The loop's lines and voltage levels stay lit, layers and report threshold aside; the rest of the graph dims and a chip names the loop. | Click a dashed line of the overflow graph, or a line of its path (Geo view). |
+| `overflow_loop_cleared` | `{ reason: 'show_all' \| 'escape' \| 'same_line' \| 'empty_space' }` — the selected loop let go: the chip's **Show all**, Esc, a second click on the line clicked, or a click on empty space (not a graph node, not a pin). The layers and the threshold dim again. | Click **✕ Show all**, press Esc, click the line again or empty space. |
 
 ### SLD Overlay
 

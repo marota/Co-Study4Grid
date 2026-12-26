@@ -41,19 +41,21 @@ that variant-switches the shared Network:
 
 - **Sync** entry points wear `@with_network_lock` — they hold the lock
   for the whole body.
-- **Streaming** entry points (`run_analysis`) wear
+- **Streaming** entry points (`run_analysis_step2`, `run_analysis`) wear
   `@with_network_lock_stream` — the lock is held **per resumption**
   (each phase between two `yield`s is internally variant-consistent, so
   releasing at yield points is safe and keeps a long phase from starving
   diagram requests any longer than that one phase).
 
-Decorated entry points (13):
+Decorated entry points:
 
 | Mixin | Methods |
 |---|---|
 | `DiagramMixin` | `get_network_diagram`, `get_contingency_diagram`, `get_action_variant_diagram`, `get_contingency_diagram_patch`, `get_action_variant_diagram_patch`, `get_n_sld`, `get_contingency_sld`, `get_action_variant_sld`, `get_topology_preview_sld` |
-| `AnalysisMixin` | `run_analysis_step1`, `run_analysis` (stream) |
+| `AnalysisMixin` | `run_analysis_step1`, `run_analysis_step2` (stream), `run_analysis` (stream) |
 | `SimulationMixin` | `simulate_manual_action`, `compute_superposition` |
+| `StateTableMixin` | `get_state_table` |
+| `RecommenderService` | `update_config` |
 
 `compute_superposition` → `simulate_manual_action` is a nested locked
 call on the same thread — the RLock is re-entrant, so it doesn't
@@ -83,8 +85,22 @@ streaming mutation acquires it on the request thread and releases it —
 in the generator's `finally` — from whatever threadpool thread finishes
 the stream.
 
+With `stream_actions`, step 2 yields once per simulated action, so the lock is
+released as often: a diagram, a table or a manual simulation asked for during
+the analysis is served between two actions instead of after the last one. The
+library leaves the network on its base variant at each of these points. Before
+the first action, the overflow graph is a single phase: a request made
+meanwhile waits for its end.
+
 Read-only diagram/SLD requests are NOT gated: they only need the
 network lock (serialize), not the busy gate (refuse).
+
+After step 2, a background thread solves on the shared Network the actions that
+other processes simulated
+([`parallel-action-simulation.md`](../performance/parallel-action-simulation.md)).
+It takes the network lock for one action at a time and leaves it free for 50 ms
+in between, so a request waits for one load flow at most. It outlives neither
+the analysis nor the study: an action no longer in the last result is skipped.
 
 ### 3. Bounded variant + observation lifecycle
 
@@ -132,12 +148,43 @@ sends two study mutations at once.
 
 - **Endpoints / frontend**: behaviour is identical for a single user;
   the 409 is only reachable under genuine concurrency.
-- **`run_analysis_step2`** runs on the grid2op env's own network
-  instance, not the shared `_base_network`, so it takes the study gate
-  (it IS a study mutation) but not the network lock.
+- **The legacy `run_analysis`** computes in a thread of its own, on a network
+  it loads itself: the lock its stream holds is not for that thread.
 - **Bare-mixin tests**: the decorators and the drain degrade to no-ops
   when `_network_lock` is absent, so isolated mixin tests keep running
   single-threaded unchanged.
+
+## Step 2 without the lock (until 2026-12)
+
+`run_analysis_step2` was left out of the lock, on the belief that it ran on
+the grid2op env's own network. That env has worked on the shared Network since
+[`grid2op-shared-network.md`](../performance/history/grid2op-shared-network.md):
+a diagram opened during an analysis switched the variant under the overflow
+graph, or the action, being computed. Showing the cards one by one made it
+likelier: they are clicked during the analysis.
+
+On a real server, against the same analysis left alone:
+
+| Opened during the analysis | Grid | Without the lock | With it |
+|---|---|---|---|
+| The first card | small test grid | 1–2 cards of 15 wrong | same results |
+| | France 225/400 kV | 1 card of 16 wrong | same results |
+| Each card as it comes | small test grid | 5 cards of 15 and 12 diagrams of 15 wrong | same results |
+| | France 225/400 kV | 8 cards of 16 and 12 diagrams of 15 wrong | same results |
+| An SLD, while the graph is computed | France, MATPOWER RTE | 7 then 13 cards instead of 15, 2 and 4 of them in common | same results |
+
+A wrong card was up to 114 points of loading away. Left alone, the analysis
+takes as long as before. So does the loading of a study, whose N diagram is now
+drawn after the settings are applied, no longer beside them: 3.0 to 3.6 s on the
+European grid, both ways. A request made while the graph is computed pays the
+price: it waits for its end, about 1 s more on the MATPOWER RTE and European
+grids, 0.1 s on France 225/400 kV.
+
+Two lessons: the entry points are now checked against the routes
+(`test_every_other_method_a_route_calls_holds_the_lock`), and a test that
+calls an internal method on the real network first waits for the N diagram
+(`get_prefetched_base_nad()`), drawn in the background: internal methods take
+no lock.
 
 ## Tests
 
@@ -149,7 +196,11 @@ sends two study mutations at once.
   clears it), and the NAD-prefetch **generation-staleness discard** — a
   worker whose generation was superseded mid-compute (as `reset()` does)
   drops its result instead of poisoning the next study's cache (the
-  behaviour that replaced the deadlock-prone `join()`).
+  behaviour that replaced the deadlock-prone `join()`); every service method
+  a route calls holds the lock, or is listed there as not needing it.
+- `test_step2_streamed_actions.py::test_the_network_is_reserved_up_to_each_event`
+  — step 2 holds the lock for the graph, each action and the overflow graph's
+  card, and frees it at each event.
 - `test_api_endpoints.py::TestStudyMutationBusyGate` — the 409 contract
   on config / step-1 / step-2 and gate release on success, error, and
   after a stream drains.

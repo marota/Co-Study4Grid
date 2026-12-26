@@ -21,6 +21,7 @@ expert_backend/
 │   ├── diagram_mixin.py + diagram/    # NAD / SLD rendering (mixin + 7 helpers)
 │   ├── analysis_mixin.py + analysis/  # Two-step analysis (mixin + 5 helpers)
 │   ├── simulation_mixin.py            # Manual + combined actions
+│   ├── state_table_mixin.py + state_tables/  # The tabs' tables (mixin + row builders)
 │   ├── model_selection_mixin.py       # Pluggable recommender state + getters
 │   ├── overflow_overlay.py            # Action-pin overlay for interactive overflow viewer
 │   └── sanitize.py                    # NumPy → native-Python JSON coercion
@@ -62,6 +63,9 @@ Two top-level singletons drive every request:
   - `AnalysisMixin` → `run_analysis`, `run_analysis_step1`,
     `run_analysis_step2`, action enrichment
   - `SimulationMixin` → `simulate_manual_action`, `compute_superposition`
+  - `StateTableMixin` → `get_state_table`: every branch or injection of N,
+    N-1 or after an action (see
+    [`state-tables.md`](../features/state-tables.md))
   - `ModelSelectionMixin` → recommender name + `compute_overflow_graph`
     toggle, inherited directly by `RecommenderService` (explicit
     composition — the former import-time patching module
@@ -222,7 +226,7 @@ The groups, by responsibility:
   `/api/action-variant-focused-diagram`, `/api/n-sld`,
   `/api/contingency-sld`, `/api/action-variant-sld`,
   `/api/simulate-and-variant-diagram`, `/api/overflow-graph`,
-  `/results/pdf/{filename}`.
+  `/api/state-table`, `/results/pdf/{filename}`.
 
 ### Optional same-origin SPA hosting (0.8.0)
 

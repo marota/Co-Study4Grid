@@ -285,8 +285,10 @@ export const DEMO_SCENARIO: ScenarioCheckpoint[] = [
         ],
         invariants: [
             {
-                description: 'Overflow analysis iframe is mounted post-step2',
-                selector: 'iframe[src*="/results/pdf/"]',
+                // The graph itself opens on the Geo view; the hierarchical
+                // one is asked for when its view is first opened.
+                description: 'The overflow graph is there post-step2: its Geo | Hierarchical switch shows',
+                selector: 'button[title="The overflow graph laid out by the recommender"]',
                 count: 1,
             },
         ],

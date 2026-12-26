@@ -9,7 +9,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { apiErrorMessage } from '../utils/apiError';
 import { siteMinMw } from '../utils/contextMapGeometry';
+import { interactionLogger } from '../utils/interactionLogger';
 import { computeN1OverloadHighlights } from '../utils/overloadHighlights';
+import type { LocatedRow } from '../utils/stateTables';
 import { onStudyLoad } from '../utils/studyLoadSignal';
 import type { Notice } from '../components/NoticesPanel';
 import type {
@@ -44,6 +46,11 @@ export interface ContextMapState {
     /** The production sites of the operator's capacity threshold (every type
      *  but nuclear), once read for the map on screen. */
     sites?: ContextMapSites | null;
+    /** The element the operator asked to see, from the tab's table — a new
+     *  object at each request: asked for again, it is framed again. */
+    located: { element: ContextMapElement } | null;
+    /** Show a row's element on the map, under the name it has in the table; null: no longer. */
+    locate: (row: LocatedRow | null) => void;
 }
 
 /** Early read while /api/config runs: retry cadence and budget (~60 s). */
@@ -108,8 +115,9 @@ export const contextUnavailableNotice = (reason: string, onDismiss: () => void):
  * early read could not run. A network the map cannot draw answers why
  * (`ContextMapUnavailable`): `available` turns false and the tab goes away.
  *
- * The contingency and its overloads are resolved to map geometry lazily
- * and cached per study: re-highlighting a known element is free.
+ * The contingency, its overloads and the element asked for from the tab's
+ * table (`locate`) are resolved to map geometry lazily and cached per
+ * study: re-highlighting a known element is free.
  */
 export function useContextMap({
     studyGeneration, selectedContingency, result, n1Diagram, selectedOverloads, monitoringFactor,
@@ -122,6 +130,7 @@ export function useContextMap({
     const [network, setNetwork] = useState<ContextMapNetwork | null>(null);
     const [networkLoading, setNetworkLoading] = useState(false);
     const [sites, setSites] = useState<ContextMapSites | null>(null);
+    const [asked, setAsked] = useState<LocatedRow | null>(null);
     /** The capture whose production sites were read, `{}` until one was. */
     const sitesCaptureRef = useRef<{ capture?: number } | null>(null);
     /** The capture whose outline was asked for — `{}` once per map, `null` while none was. */
@@ -137,6 +146,7 @@ export function useContextMap({
         payloadRef.current = next;
         setPayload(next);
         setGeometry({});
+        setAsked(null);
         networkAskedRef.current = null;
         setNetwork(null);
         setSites(null);
@@ -157,6 +167,7 @@ export function useContextMap({
         payloadRef.current = null;
         setPayload(null);
         setGeometry({});
+        setAsked(null);
         networkAskedRef.current = null;
         setNetwork(null);
         setSites(null);
@@ -246,11 +257,11 @@ export function useContextMap({
         () => overloadsWithRho(result, n1Diagram, selectedOverloads),
         [result, n1Diagram, selectedOverloads],
     );
-    const highlightIds = useMemo(
-        () => [...new Set([...selectedContingency, ...overloads.map(o => o.id)])],
-        [selectedContingency, overloads],
+    const placedIds = useMemo(
+        () => [...new Set([...selectedContingency, ...overloads.map(o => o.id), ...(asked ? [asked.id] : [])])],
+        [selectedContingency, overloads, asked],
     );
-    const idsKey = highlightIds.join('\u0000');
+    const idsKey = placedIds.join('\u0000');
     useEffect(() => {
         if (!data) return;
         const missing = idsKey ? idsKey.split('\u0000').filter(id => !(id in geometry)) : [];
@@ -282,8 +293,19 @@ export function useContextMap({
         return out;
     }, [selectedContingency, overloads, geometry]);
 
+    const locate = useCallback((row: LocatedRow | null) => {
+        if (row) interactionLogger.record('asset_clicked', { action_id: '', asset_name: row.id, tab: 'context' });
+        else interactionLogger.record('context_mark_cleared', {});
+        setAsked(row && { id: row.id, name: row.name });
+    }, []);
+    const askedElement = asked ? geometry[asked.id] ?? null : null;
+    const located = useMemo(
+        () => (asked && askedElement ? { element: { ...askedElement, name: asked.name } } : null),
+        [asked, askedElement],
+    );
+
     return {
         data, loading, error, available, unavailableReason, highlights, monitoringFactor,
-        network, networkLoading, requestNetwork, sites: shownSites,
+        network, networkLoading, requestNetwork, sites: shownSites, located, locate,
     };
 }

@@ -53,6 +53,23 @@ beforeEach(() => {
 });
 
 describe('applyOverflowGeoLayer', () => {
+    it('lays a wide transparent stroke over a line of a null-flow path, for the click on its loop', () => {
+        const routed: RoutedGraph = {
+            ...ROUTED,
+            edges: [routedEdge(edge('e4', { style: 'dashed', reconnection_loops: ['L_e4'] }), 'null'), routedEdge(edge('e5'))],
+        };
+        applyOverflowGeoLayer(container, routed, 10);
+        const open = container.querySelector('[data-edge-id="e4"]');
+        expect(Array.from(open?.children ?? []).map(c => c.getAttribute('class'))).toEqual([
+            'nad-overflow-edge__line nad-overflow-edge__line--dashed',
+            'nad-overflow-edge__hit',
+            'nad-overflow-edge__arrow',
+        ]);
+        expect(open?.querySelector('.nad-overflow-edge__hit')?.getAttribute('style')).toBe('stroke-width:14.0px');
+        expect(open?.querySelector('.nad-overflow-edge__hit')?.getAttribute('d')).toBe('M0.00,0.00 L100.00,0.00');
+        expect(container.querySelector('[data-edge-id="e5"] .nad-overflow-edge__hit')).toBeNull();
+    });
+
     it('draws each line: halo, casing, then the stroke, and an arrow along the flow', () => {
         applyOverflowGeoLayer(container, ROUTED, 10);
         const overload = container.querySelector('[data-edge-id="e1"]');

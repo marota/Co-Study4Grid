@@ -7,7 +7,7 @@
 
 import axios from 'axios';
 import { signalStudyLoad } from './utils/studyLoadSignal';
-import type { BranchTableData } from './utils/branchTable';
+import type { StateTable, StateTableRequest } from './utils/stateTables';
 import { newSessionId, noteSessionSeated, signalSessionExpired } from './utils/playerSession';
 import type { ConfigRequest, BranchResponse, BranchLoading, DiagramData, DiagramPatch, FlowDelta, AssetDelta, AvailableAction, SessionResult, VlInjection, FeederLabel, ContextMapData, ContextMapElement, ContextMapNetwork, ContextMapSites, ContextMapUnavailable, OverflowGraph } from './types';
 
@@ -243,11 +243,11 @@ export const api = {
         );
         return response.data;
     },
-    /** Every branch's flow and loading before (N-1) and after the action — the card's *Table*. */
-    getActionBranchTable: async (actionId: string): Promise<BranchTableData> => {
-        const response = await axios.post<BranchTableData>(
-            `${API_BASE_URL}/api/action-branch-table`,
-            { action_id: actionId }
+    /** One view of a state's table: every flow, every injection, or the consigned lines. */
+    getStateTable: async ({ state, view, contingency, actionId }: StateTableRequest): Promise<StateTable> => {
+        const response = await axios.post<StateTable>(
+            `${API_BASE_URL}/api/state-table`,
+            { state, view, disconnected_elements: contingency, action_id: actionId }
         );
         return response.data;
     },
@@ -458,6 +458,7 @@ export const api = {
             body: JSON.stringify({
                 ...params,
                 additional_lines_to_cut: params.additional_lines_to_cut ?? [],
+                stream_actions: true,
             }),
             signal,
         });

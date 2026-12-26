@@ -21,9 +21,14 @@ dependencies = [
     # 0.3.4 draws the evacuation antennas in the reduced overflow graph and
     # adds the viewer's "Evacuation antennas" layer. 0.3.5 re-routes a
     # null-flow path cut by several open lines through one at a time, which
-    # recommender 0.3.5 requires. The recommender is installed with --no-deps
-    # (recommender-pin.txt), so this floor is the one that guarantees it.
-    "ExpertOp4Grid>=0.3.5",
+    # recommender 0.3.5 requires. 0.3.6 tags each line of a null-flow path with
+    # the open lines whose reconnection makes it a loop, and its viewer lights
+    # that loop on a click. 0.3.6.post1 builds the same graph in every process,
+    # takes 35 to 50 % off the overflow-graph stage, and no longer freezes the
+    # backend for half an hour on a contingency with many loop paths. The
+    # recommender is installed with --no-deps (recommender-pin.txt), so this
+    # floor is the one that guarantees it.
+    "ExpertOp4Grid>=0.3.6.post1",
     # No upper bound. The earlier `<1.15` cap assumed pypowsybl 1.15 shifted the
     # `test_independent_actions_simulation` deltas beyond the ±1 MW tolerance of
     # the committed baseline (`expert_backend/tests/baseline_scenario.json`, see

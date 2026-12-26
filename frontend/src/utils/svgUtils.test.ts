@@ -2175,6 +2175,19 @@ describe('rescaleActionOverviewPins', () => {
         expect(() => rescaleActionOverviewPins(container)).not.toThrow();
     });
 
+    it('finds the layer without searching the whole diagram', () => {
+        const container = renderContainer();
+        applyActionOverviewPins(container, [
+            { id: 'a', x: 50, y: 50, severity: 'green', label: '50%', title: '' },
+        ], () => {});
+        const svg = container.querySelector('svg')!;
+        const searched = [vi.spyOn(svg, 'querySelector'), vi.spyOn(svg, 'querySelectorAll')];
+        rescaleActionOverviewPins(container);
+        applyActionOverviewPins(container, [], () => {});
+        for (const spy of searched) expect(spy).not.toHaveBeenCalled();
+        expect(container.querySelector('.nad-action-overview-pins')).toBeNull();
+    });
+
     it('applies a scale(1) body transform at 1:1 mapping (jsdom fallback)', () => {
         // jsdom does not implement getScreenCTM, so the rescaler
         // falls back to pxPerSvgUnit=1. With baseR=30 (VL circle)

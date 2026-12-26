@@ -103,15 +103,17 @@ const SPEC: Record<string, SpecRow> = {
   compare_modal_opened:           { required: new Set(['n_actions']) },
   compare_modal_closed:           { required: new Set() },
   compare_modal_sorted:           { required: new Set(['column', 'direction']) },
-  branch_table_opened:            { required: new Set(['action_id']) },
-  branch_table_closed:            { required: new Set(['action_id']) },
-  branch_table_action_changed:    { required: new Set(['action_id']) },
-  branch_table_detached:          { required: new Set(['action_id']), optional: new Set(['auto']) },
-  branch_table_attached:          { required: new Set(['action_id']), optional: new Set(['auto']) },
+  // --- State tables (a tab's ▤, an action card's Table) ---
+  state_table_opened:             { required: new Set(['state', 'view', 'action_id']) },
+  state_table_closed:             { required: new Set(['state', 'view', 'action_id']) },
+  state_table_state_changed:      { required: new Set(['state', 'view', 'action_id']) },
+  state_table_view_changed:       { required: new Set(['state', 'view', 'action_id']) },
+  state_table_detached:           { required: new Set(['state', 'view', 'action_id', 'auto']) },
+  state_table_attached:           { required: new Set(['state', 'view', 'action_id']) },
   table_window_moved:             { required: new Set(['window', 'detached', 'auto']) },
-  branch_table_sorted:            { required: new Set(['column', 'direction']) },
-  branch_table_filtered:          { required: new Set(['action_id', 'text', 'kinds', 'voltages', 'zones', 'either_end', 'cross_border', 'thresholds']) },
-  branch_table_exported:          { required: new Set(['action_id', 'n_rows']) },
+  state_table_sorted:             { required: new Set(['state', 'view', 'action_id', 'column', 'direction']) },
+  state_table_filtered:           { required: new Set(['state', 'view', 'action_id', 'text', 'picks', 'thresholds', 'options']) },
+  state_table_exported:           { required: new Set(['state', 'view', 'action_id', 'n_rows']) },
   // --- Visualization ---
   diagram_tab_changed:            { required: new Set(['tab']) },
   tab_detached:                   { required: new Set(['tab']) },
@@ -144,6 +146,11 @@ const SPEC: Record<string, SpecRow> = {
   // Double-click on a node in the overflow-graph viewer — forwarded
   // from the iframe; opens the SLD overlay for that voltage level.
   overflow_node_double_clicked:   { required: new Set(['name']) },
+  // A click on a line of a null-flow path in the Geo view: `line` the line
+  // clicked, `loops` the open lines whose reconnection loops it lights.
+  overflow_loop_selected:         { required: new Set(['line', 'loops']) },
+  // The loop let go: Show all, Esc, a second click on its line, empty space.
+  overflow_loop_cleared:          { required: new Set(['reason']) },
   voltage_range_changed:          { required: new Set(['min', 'max']) },
   asset_clicked:                  { required: new Set(['action_id', 'asset_name', 'tab']) },
   zoom_in:                        { required: new Set(['tab']) },
@@ -199,6 +206,7 @@ const SPEC: Record<string, SpecRow> = {
   context_layer_toggled:          { required: new Set(['layer', 'visible']), optional: new Set(['voltage']) },
   context_filter_changed:         { required: new Set(['kind', 'shown', 'min_load']), optional: new Set(['filiere']) },
   context_view_changed:           { required: new Set(['gesture', 'x', 'y', 'w', 'h']) },
+  context_mark_cleared:           { required: new Set() },
   // --- Game Mode (one log per game session) ---
   game_session_started:           { required: new Set(['session_name', 'player', 'timer_seconds', 'max_actions', 'assistance', 'record_session', 'studies']) },
   game_study_started:             { required: new Set(['study_id', 'study_index', 'label', 'contingency', 'network_path']), optional: new Set(['contingency_label', 'reload_reason']) },

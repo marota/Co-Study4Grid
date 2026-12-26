@@ -646,9 +646,11 @@ there, the default path still needs it.
 
 **Status (§8):** Q5 done (`bitmapSnapshot.ts`, `smoothPanZoom.ts`, the
 Settings description and the frontend `CLAUDE.md` no longer claim an
-off-thread decode). Q1–Q4 open: they make the default path and every
-settle cheaper — including the one bake the canvas mode still does when a
-gesture ends.
+off-thread decode). Q1 done on 2026-12-25 by another way, with nothing to seed:
+the variable is registered as not inherited and handed down to the halos alone
+(rule 13 of [the proxy's reference](canvas-gesture-proxy.md) — Unzoom and Inspect
+take 2 to 3 times less). Q4 no longer applies: from 500 voltage levels the HTML
+labels are not laid out. Q2 and Q3 open: they only concern the classic path.
 
 Tier 0 + Tier 1 together are what §4.1 measures. Every gesture completes,
 pans get ~2.5–3× and zooms ~2× more frames and the time to first feedback

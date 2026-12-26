@@ -417,11 +417,12 @@ def build_half_open_reactive(network: Any) -> dict[str, float]:
             if "connected1" not in cols or "connected2" not in cols:
                 continue
             has_name = "name" in cols
-            for eid, row in df.iterrows():
-                c1, c2 = bool(row["connected1"]), bool(row["connected2"])
-                if c1 == c2:
-                    continue  # both connected, or both open — not "half open"
-                q_live = row.get("q1") if c1 else row.get("q2")
+            # Neither both connected nor both open. Picked on the columns: a
+            # large grid has 10,000 branches, and hardly any is half open.
+            end1 = df["connected1"].astype(bool).to_numpy()
+            end2 = df["connected2"].astype(bool).to_numpy()
+            for eid, row in df[end1 != end2].iterrows():
+                q_live = row.get("q1") if bool(row["connected1"]) else row.get("q2")
                 try:
                     reactive = abs(float(q_live))
                 except (TypeError, ValueError):

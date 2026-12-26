@@ -57,8 +57,8 @@ interface ActionCardProps {
      * (``utils/actionTwins``). Tags the source row "also suggested by …".
      */
     alsoSuggestedBy?: string;
-    /** Open the action's *Table*: every branch's flow and loading before
-     *  (N-1) and after it (`BranchTablePanel`). No button without it. */
+    /** Open the action's *Table*: every flow and every injection before
+     *  (N-1) and after it (`StateTableWindow`). No button without it. */
     onOpenTable?: (actionId: string) => void;
 }
 
@@ -79,7 +79,7 @@ const TIPS = {
     stillMaxWasMost: 'The line the contingency overloads is still the most loaded line after this action — it was already the most loaded before it (N-1 state)',
     newConstraints: 'New constraints — the lines this action overloads that the contingency did not: their loading before (N-1) → after it',
     after: 'Of the lines the contingency overloads — those left out of the analysis too — the one still the most loaded after this action: its loading before (N-1) → after',
-    table: 'Table — every line\'s flow and loading before (N-1) and after this action, the largest changes first',
+    table: 'Table — every line\'s flow and loading, every injection, before (N-1) and after this action, the largest changes first',
     halfOpen: 'Line open at one end — this loading is the line\'s capacitive charging current (reactive power, the MVAr shown), not real power flow. The line carries no active power (the diagrams show 0).',
     location: 'Where the action acts',
     tapStart: 'Tap start — the phase shifter\'s tap before the action (N state)',

@@ -19,7 +19,8 @@ measure it again. Every number comes from the full European grid
 (`pypsa_eur_eur220_225_380_400`: 5,247 voltage levels, 7,853 branches; NAD
 9.9 MB, 98,960 DOM nodes) on an i7-13700H laptop with an Intel Iris Xe iGPU,
 Chrome headless driven with real input events, 1920×1080 viewport, diagram
-panel 1439×886 CSS px, dpr 1.
+panel 1439×886 CSS px, dpr 1. **Measured again on 2026-12-25**, on an Apple
+laptop (12 cores): § 7.
 
 ---
 
@@ -236,8 +237,8 @@ the gesture on the proxy; a press takes over a pending settle (it settles on
 its own release). Then `endInteraction()`:
 
 1. writes the live viewBox **once** (skipped if the view did not move — a
-   full relayout for nothing), updates the zoom tier and `--nad-halo-w`, and
-   commits the React state;
+   full relayout for nothing), updates the zoom tier and `--nad-halo-w` (which
+   restyles the halos only: rule 13), and commits the React state;
 2. calls `canvasProxy.settle()`, which clears the canvas two animation frames
    later, once the live SVG's repaint has landed, and removes
    `data-gesture-proxy`.
@@ -427,6 +428,19 @@ Action overview opts out with `usePanZoom(…, { gestureProxy: false })`.
     edges — invisible on lines, a 1 px jump of the text at the swap. With
     the fractional box the proxy / live pixel diff at reading zoom went from
     2.2 % to 0.4 % (> 16 levels) and from 0.64 % to 0.05 % (> 48).
+13. **Hand a custom property down to what reads it, not to the whole
+    diagram** (2026-12). `--nad-halo-w` is written on the container, and a
+    custom property is inherited: each change of the halo width restyled the
+    ~100k elements below — 115–120 ms on the Apple laptop, 85–100 ms per frame
+    in the November audit (RC2) — for the handful of halos that read it.
+    App.css registers it as not inherited (`@property … inherits: false`) and
+    passes it on (`--nad-halo-w: inherit`) along the one path to the halos:
+    root, halo layers, halos. A change now costs 0.2 ms, and nothing else
+    moves: no script to keep in step, a diagram copied or mounted later is
+    right from its first frame, and a browser without `@property` inherits as
+    before. Writing the width on the halo layer instead (audit Q1) would have
+    had to follow every layer created, cloned or mounted, and to keep the
+    proxy from rebuilding at each change.
 
 Wheel input (all modes): one wheel event may carry several coalesced notches
 when the main thread is busy, so the zoom follows the delta magnitude
@@ -453,7 +467,7 @@ up to half of a fast zoom.
 | Frame at reading zoom (~4 %), text drawn | ~19–24 ms | 42–53 fps, ~8–9 % below `main` there (§2) |
 | Labels / flow values on screen after the last input, reading zoom | on the proxy's last frame (+20–34 ms) | 0.75–0.91 s on `main` (the pause + the bake); the live SVG takes over at ~+0.7–0.8 s unseen |
 | … at detail zoom (~12 %, text under 4 px) | ~0.75–1.2 s, with the live SVG | as on `main` |
-| Inspect / Unzoom jump | 440–496 / 316–344 ms | same as the classic path |
+| Inspect / Unzoom jump | 440–496 / 316–344 ms | same as the classic path. Before rule 13; since, 2 to 3 times less (§ 7) |
 | Hover over the live SVG | 20–40 ms per mousemove | every mode — not a proxy cost |
 | Wheel burst, 12 notches | 4 expensive hit tests, 125–154 ms in total | 0 ms if the canvas were hit-testable (§7.1) |
 
@@ -475,30 +489,57 @@ up to half of a fast zoom.
 
 ## 7. Known limits and next levers
 
-1. **Hit-testing the live SVG.** ~20–40 ms per hit test at region zoom, in
-   every mode: hovering the map, the start of every drag (§5), and 4 of the
-   14 hit tests of a 12-notch wheel burst (125–154 ms in total, 0 ms with a
-   hit-testable canvas — but making the canvas hit-testable per gesture costs
-   a restyle of ~100 ms). Lever: make only VL nodes and label boxes
-   hit-testable (`pointer-events: none` on the edges, edge infos and halos by
-   default), so a hit test walks a fraction of the tree. Expected: first
-   feedback under 50 ms on every drag, cheaper hover. Measure with the
-   `drag-hits` and `wheel-hits` probes. A narrower one: `vlInteractions`
-   resolves the VL under every press, with `elementsFromPoint` when the
-   direct target is not a VL (~33 ms at the start of a detail-zoom drag in a
-   CPU profile) — a press that travels is a pan, so that resolve could wait
-   for the click.
+**Where it stands (2026-12-25)** — the European grid on an Apple laptop:
+
+| | GPU raster | Software raster |
+|---|---|---|
+| Gestures (`audit_drive.mjs`, ten scenarios, two runs each) | 58–60 fps, all complete | 57–60 fps, all complete |
+| First feedback | 38–77 ms | 37–57 ms |
+| Settle, from the viewBox write to the live SVG on screen | 70–130 ms | 80–115 ms |
+
+The first zoom past the overview after a load takes about 250 ms there: the flow
+values are laid out for the first time.
+
+What rule 13 changed, the two builds in alternation (median of 3):
+
+| | Before | After |
+|---|---|---|
+| Unzoom | 148 ms | 51 ms |
+| … CPU slowed 3 times | 408 ms | 161 ms |
+| Inspect → zoom to an element | 197 ms | 67 ms |
+| … CPU slowed 3 times | 525 ms | 227 ms |
+| Settle of a zoom that crosses half the extent | 202 ms | 105 ms |
+| … software raster | 248 ms | 113 ms |
+
+The halos have the same width in the 21 views compared (N-1, Inspect, Geo and
+Remedial action, at five zooms), and the photographs differ no more than two
+runs of the same build. The gestures are at the screen's rate; what is left
+comes after them, behind the proxy.
+
+1. **Hit-testing the live SVG.** ~20–40 ms per hit test at region zoom (~10 ms
+   on the Apple laptop), in every mode: hovering the map, the start of every
+   drag (§5), and 4 of the 14 hit tests of a 12-notch wheel burst (125–154 ms
+   in total, 0 ms with a hit-testable canvas — but making the canvas
+   hit-testable per gesture costs a restyle of ~100 ms). The branches, the flow
+   values and the label connectors now take no pointer events (App.css), which
+   does not help here: Chrome still walks them. 85 % of a hit test is the walk
+   through the flow values (47,118 elements): 1.5 ms without that layer. The
+   lever is therefore S1, below.
 2. **The settle bake** (~0.3 s of main thread at any zoom — it lays out,
    paints and layerizes the whole SVG — plus a re-raster of ~1–1.4 s at region
    zoom, 9–23 ms at reading zoom). The text no longer waits for it, but hover
    and clicks do (~0.7 s after the last input at reading zoom), and a gesture
-   started within ~1 s of a region-zoom settle waits for its raster. Levers:
-   audit Q1 (`--nad-halo-w` on the background layer: no full-tree restyle when
-   the halo width changes), Q4 (tier rules that hide the HTML labels at the
-   overview), S1 (viewport-limited flow values and labels: off-screen ones out
-   of the layout — the proxy's text layers make the live ones invisible until
-   the settle anyway), S2 (bake the per-VL `translate·scale` into coordinates:
-   fewer paint chunks, cheaper layerization for every frame of every mode).
+   started within ~1 s of a region-zoom settle waits for its raster. Audit Q1
+   is done (rule 13) and Q4 no longer applies (from 500 voltage levels the HTML
+   labels are not laid out at all). Left: S1 (viewport-limited flow values:
+   off-screen ones out of the layout) and S2 (bake the per-VL
+   `translate·scale` into coordinates: fewer paint chunks, cheaper
+   layerization for every frame of every mode).
+   **S1 bounded, not built** (2026-12-25): with no flow value drawn at all, the
+   settle takes 65–70 ms instead of 90–100 ms and a hit test 1.5 ms instead of
+   10 ms. That is 25 to 35 ms at best, behind the proxy and after a 400 ms
+   pause, for a new structure of the flow layer that the proxy, the flow labels
+   and the DOM recycling all read.
 3. **Text under 4 px** — the flow values at detail zoom (~2.5 px, ~1,200 in
    view) — still appears with the live SVG. Drawing them costs the frames
    ~2,400 text calls with their halos; a cheaper stand-in (a glyph atlas, or

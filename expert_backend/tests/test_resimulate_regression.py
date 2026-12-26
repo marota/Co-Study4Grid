@@ -12,6 +12,10 @@ import pytest
 from unittest.mock import MagicMock, patch
 from expert_backend.services.recommender_service import RecommenderService
 
+# `_setup_env_mock` replaces the simulation environment; the network and its variants
+# that `simulate_manual_action` positions first are stand-ins too.
+pytestmark = pytest.mark.usefixtures("stub_network_variants")
+
 
 class MockAction:
     """Minimal mock matching the shape of a grid2op action object."""

@@ -12,7 +12,7 @@
 // N-1 network diagram with the remedial actions pinned on it and the
 // overflow graph drawn over it by the frontend (OverflowGeoView, from
 // GET /api/overflow-graph); Hierarchical is the recommender's graph in its
-// iframe. Switching is a view change only — no server round-trip.
+// iframe, asked of the server the first time it is shown (useOverflowIframe).
 
 import { useState, useCallback, type Dispatch, type SetStateAction } from 'react';
 import { interactionLogger } from '../utils/interactionLogger';

@@ -428,3 +428,46 @@ def test_a_folded_chain_takes_its_lines_layer_state(tmp_path: Path) -> None:
     # Folded while Negative is unticked: drawn dimmed.
     assert out["refolded"] is True
     assert out["selectAll"] is False
+
+
+_FOLD_SELECTION_HARNESS = _JSDOM_PAGE + r"""
+(async () => {
+  const flush = () => new Promise(r => setTimeout(r, 0));
+  const root = doc.querySelector('#stage svg g.graph');
+  const chain = () => doc.querySelector('#stage svg g.cs4g-fold');
+  // The viewer's selection: the graph flagged, what it lights marked.
+  function select(ids) {
+    root.querySelectorAll('.hl').forEach(e => e.classList.remove('hl'));
+    root.classList.toggle('has-selection', ids.length > 0);
+    ids.forEach(id => doc.getElementById(id).classList.add('hl'));
+  }
+  tick(doc.querySelector('input[data-fold]'), true);
+  select(['e1']); await flush();
+  out.lineLit = chain().classList.contains('hl');
+  select([]); await flush();
+  out.cleared = chain().classList.contains('hl');
+  tick(doc.querySelector('input[data-fold]'), false);
+  select(['e2']); await flush();
+  tick(doc.querySelector('input[data-fold]'), true);
+  out.foldedWhileSelected = chain().classList.contains('hl');
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None or not _JSDOM.is_dir(), reason="node / jsdom not installed")
+def test_a_folded_chain_follows_the_selection(tmp_path: Path) -> None:
+    nodes = "".join(f'<g class="node" data-name="{n}"><ellipse cx="{x}" cy="0" rx="5" ry="5"/></g>'
+                    for n, x in zip("PMQ", (0, 50, 100)))
+    edges = ('<g class="edge" id="e1"><path d="M0,0 L50,0" stroke="coral" stroke-width="2"/></g>'
+             '<g class="edge" id="e2"><path d="M50,0 L100,0" stroke="coral" stroke-width="2"/></g>')
+    page = _viewer(_FOLD_MODEL, '<g class="graph">' + nodes + edges + '</g>', "0 0 100 20")
+    out = _run(tmp_path, inject_overlay(page), _FOLD_SELECTION_HARNESS)
+    # Lit with one of its lines (a node's neighbourhood, a reconnection loop),
+    # back with the selection's end, lit when folded during it.
+    assert out == {"lineLit": True, "cleared": False, "foldedWhileSelected": True}
+
+
+def test_a_selection_lights_what_the_threshold_dims_and_dims_the_other_chains() -> None:
+    assert "g.graph.has-selection .cs4g-below.hl { opacity: 1; }" in READABILITY_BLOCK
+    assert "g.graph.has-selection g.cs4g-fold:not(.hl) { opacity: var(--dim-opacity, 0.12); }" in READABILITY_BLOCK

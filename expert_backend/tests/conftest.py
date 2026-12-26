@@ -17,9 +17,13 @@ them over mocks so that integration-style tests (TestRecommenderSimulationRealDa
 can run against the real implementations.
 """
 
+import os
 import sys
 import importlib
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+
+# No simulation process beside a test: those that want some ask for them.
+os.environ["COSTUDY4GRID_SIMULATION_HELPERS"] = "0"
 
 # ---------------------------------------------------------------------------
 # Mock heavy domain packages that are not available in test environments.
@@ -47,6 +51,8 @@ _MOCK_MODULES = [
     "expert_op4grid_recommender.utils.simulation",
     "expert_op4grid_recommender.environment",
     "expert_op4grid_recommender.pypowsybl_backend",
+    "expert_op4grid_recommender.pypowsybl_backend.branch_switching",
+    "expert_op4grid_recommender.pypowsybl_backend.loop_flows",
     "expert_op4grid_recommender.pypowsybl_backend.simulation_env",
     "expert_op4grid_recommender.utils.superposition",
 ]
@@ -161,15 +167,15 @@ _CONFIG_DEFAULTS = {
 }
 
 
-@pytest.fixture(autouse=True)
-def reset_config():
-    """Snapshot and restore the expert_op4grid_recommender.config state after each test."""
+def _config_snapshot():
+    """The state of expert_op4grid_recommender.config: all its attributes that don't start with __."""
     from expert_op4grid_recommender import config
 
-    # Snapshot all attributes that don't start with __
-    snapshot = {k: v for k, v in vars(config).items() if not k.startswith("__")}
+    return {k: v for k, v in vars(config).items() if not k.startswith("__")}
 
-    yield
+
+def _restore_config(snapshot):
+    from expert_op4grid_recommender import config
 
     # Restore from snapshot
     for k, v in snapshot.items():
@@ -190,6 +196,81 @@ def reset_config():
     for k, v in _CONFIG_DEFAULTS.items():
         if k not in config_dict:
             setattr(config, k, v)
+
+
+@pytest.fixture(autouse=True)
+def reset_config():
+    """Snapshot and restore the expert_op4grid_recommender.config state after each test."""
+    snapshot = _config_snapshot()
+    yield
+    _restore_config(snapshot)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def restore_study_state():
+    """Unload the study a test file has loaded, so that no other file relies on it.
+
+    ``reset_config`` cannot do it: a module- or class-scoped fixture that loads a study
+    has set the config before that snapshot, and filled the service singletons. A test of
+    another file that forgets to provide its network would then find this one, pass in the
+    full suite, and fail when its file runs alone.
+    """
+    from expert_backend.services.context_map import context_map_service
+    from expert_backend.services.network_service import network_service
+    from expert_backend.services.recommender_service import recommender_service
+
+    config_state = _config_snapshot()
+    network_state = dict(vars(network_service))
+    yield
+    # Under the lock, as in /api/config: no NAD prefetch is still on the network.
+    with recommender_service.network_lock():
+        recommender_service.reset()
+        context_map_service.reset()
+        vars(network_service).update(network_state)
+    _restore_config(config_state)
+
+
+@pytest.fixture(scope="module")
+def load_study():
+    """Load a study into the service singletons, in the sequence of ``POST /api/config``.
+
+    ``load_study(settings)`` takes the settings of ``update_config``. The study stays for
+    the whole test file, and ``restore_study_state`` unloads it afterwards.
+    """
+    from expert_backend.services.network_service import network_service
+    from expert_backend.services.recommender_service import recommender_service
+
+    def load(settings):
+        # update_config draws the base NAD in a thread that switches the variants of this
+        # same network. The lock keeps it out until the study is set up. Waiting for it
+        # then leaves the network to the tests, which also read it without the lock.
+        with recommender_service.network_lock():
+            recommender_service.reset()
+            network_service.load_network(settings.network_path)
+            recommender_service.update_config(settings)
+        recommender_service.get_prefetched_base_nad()
+
+    return load
+
+
+@pytest.fixture
+def stub_network_variants():
+    """Give ``RecommenderService`` a stand-in network, with its N and contingency variants.
+
+    For the tests that mock ``_get_simulation_env``: ``simulate_manual_action`` also
+    positions the base network on these variants. Without a study, that network would be
+    read from ``config.ENV_PATH``, the recommender's sample grid, which its PyPI package
+    does not ship.
+    """
+    from expert_backend.services.recommender_service import RecommenderService
+
+    with patch.multiple(
+        RecommenderService,
+        _get_base_network=MagicMock(),
+        _get_n_variant=MagicMock(return_value="N_state_cached"),
+        _get_contingency_variant=MagicMock(return_value="contingency_state"),
+    ):
+        yield
 
 
 @pytest.fixture

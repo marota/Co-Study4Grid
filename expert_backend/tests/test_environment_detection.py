@@ -20,14 +20,12 @@ def test_non_reconnectable_detection_with_date():
     # 1. Setup paths relative to Co-Study4Grid root.
     # The upstream `setup_environment_configs_pypowsybl` reads
     # `config.ENV_FOLDER` (parent data dir) + `config.ENV_NAME` (env
-    # subdirectory) and joins them. `config.ENV_PATH` is set for any
-    # downstream consumer that reads the full path directly. All three
-    # MUST be set together to match the contract in
-    # `recommender_service.update_config` (which is what other tests
-    # implicitly use via POST /api/config) — otherwise a prior test
-    # leaves ENV_FOLDER pointing at the env subdir itself and this
-    # test ends up with a doubled-suffix path
-    # (`.../data/bare_env_small_grid_test/bare_env_small_grid_test`).
+    # subdirectory) and joins them, then loads the actions of
+    # `config.ACTION_FILE_PATH`. `config.ENV_PATH` is set for any
+    # downstream consumer that reads the full path directly. All four
+    # MUST be set together, as `recommender_service.update_config` does:
+    # their defaults are the recommender's sample grid and its actions,
+    # which its PyPI package does not ship.
     project_root = Path(__file__).parent.parent.parent
     data_dir = project_root / "data"
     env_subdir = data_dir / "bare_env_small_grid_test"
@@ -35,14 +33,16 @@ def test_non_reconnectable_detection_with_date():
     if not env_subdir.exists():
         pytest.skip(f"Test data not found at {env_subdir}")
 
-    # 2. Configure the environment — snapshot + override all three vars.
+    # 2. Configure the environment — snapshot + override all four vars.
     original_env_name = config.ENV_NAME
     original_env_path = config.ENV_PATH
     original_env_folder = config.ENV_FOLDER
+    original_action_file_path = config.ACTION_FILE_PATH
 
     config.ENV_NAME = "bare_env_small_grid_test"
     config.ENV_FOLDER = data_dir
     config.ENV_PATH = env_subdir
+    config.ACTION_FILE_PATH = data_dir / "action_space" / "reduced_model_actions_test.json"
     
     # 3. Use a dummy date - before the fix, this would skip topology-based detection
     dummy_date = datetime(2024, 1, 1)
@@ -69,6 +69,7 @@ def test_non_reconnectable_detection_with_date():
         config.ENV_NAME = original_env_name
         config.ENV_PATH = original_env_path
         config.ENV_FOLDER = original_env_folder
+        config.ACTION_FILE_PATH = original_action_file_path
 
 if __name__ == "__main__":
     test_non_reconnectable_detection_with_date()

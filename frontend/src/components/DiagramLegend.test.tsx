@@ -70,6 +70,20 @@ describe('DiagramLegend', () => {
         expect(screen.getByText('Flow down after change')).toBeInTheDocument();
     });
 
+    it.each(['n', 'contingency', 'action'] as const)('names the outline of the inspected element on the %s tab', async tabId => {
+        const user = userEvent.setup();
+        render(<DiagramLegend tabId={tabId} />);
+        await user.click(screen.getByTestId(`diagram-legend-pill-${tabId}`));
+        expect(screen.getByText('Inspected element')).toBeInTheDocument();
+    });
+
+    it('has no inspected element on the overflow graph, which outlines none', async () => {
+        const user = userEvent.setup();
+        render(<DiagramLegend tabId="overflow" />);
+        await user.click(screen.getByTestId('diagram-legend-pill-overflow'));
+        expect(screen.queryByText('Inspected element')).not.toBeInTheDocument();
+    });
+
     it('renders the voltage-level note when more than one voltage is present', async () => {
         const user = userEvent.setup();
         render(<DiagramLegend tabId="n" uniqueVoltages={[63, 225, 400]} />);

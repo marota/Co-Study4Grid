@@ -13,7 +13,7 @@ import type {
     ContextMapConsignation, ContextMapData, ContextMapHighlight, ContextMapNetwork, ContextMapSite, ContextMapSites,
 } from '../types';
 import { contextFiliereColors } from '../styles/tokens';
-import { SITE_RING_TINT, pastelColor } from '../utils/contextMapGeometry';
+import { SITE_RING_TINT, highlightPoints, pastelColor, renderScale } from '../utils/contextMapGeometry';
 import { interactionLogger } from '../utils/interactionLogger';
 
 /** France frame, two regions, one neighbour — a trimmed real payload. */
@@ -42,7 +42,7 @@ const payload = (): ContextMapData => ({
 });
 
 const state = (over: Partial<ContextMapState> = {}): ContextMapState => ({
-    data: payload(), loading: false, error: null, highlights: [], ...over,
+    data: payload(), loading: false, error: null, highlights: [], located: null, locate: vi.fn(), ...over,
 });
 
 /** The map opens on the zones' overview: the units (nuclear plants, production sites) are asked for from the legend. */
@@ -875,6 +875,64 @@ describe('ContextMapView', () => {
         const other = { ...contingency, element: { ...contingency.element, id: 'L9' } };
         rerender(<ContextMapView state={state({ highlights: [other] })} />);
         expect(box()[2]).toBeLessThan(base[2]);
+    });
+
+    describe('an element asked for from the tab\'s table', () => {
+        const mark = () => screen.getByTestId('context-map-located');
+        const site = { element: { ...contingency.element, id: 'GEN', name: 'Civaux 2', kind: 'injection' as const,
+            zones: ['LYON'], points: [[3.3, -45.7]] as [number, number][], zone_points: [[3.3, -45.8]] as [number, number][] } };
+        const line = { element: contingency.element };
+
+        it('is ringed where it stands, a line banded along its course, under the studied elements', () => {
+            const { rerender } = render(<ContextMapView state={state({ located: site })} />);
+            expect(mark().querySelectorAll('circle')).toHaveLength(2);
+            expect(mark().querySelector('path')).toBeNull();
+            rerender(<ContextMapView state={state({ located: line, highlights: [contingency] })} />);
+            expect(mark().querySelectorAll('path')).toHaveLength(2);
+            expect(mark().querySelector('circle')).toBeNull();
+            // It takes no pointer events: the shapes over and under it keep theirs.
+            expect(mark().style.pointerEvents).toBe('none');
+            const order = mark().compareDocumentPosition(screen.getByTestId('context-map-highlights'));
+            expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        });
+
+        it('falls back on its zone on a map without positions, and says when it has none', () => {
+            const { rerender } = render(<ContextMapView state={state({ located: { element: { ...site.element, points: null } } })} />);
+            expect(mark().querySelectorAll('circle')).toHaveLength(2);
+            const legend = () => screen.getByTestId('context-map-located-legend');
+            expect(legend()).not.toHaveTextContent('not placed');
+            rerender(<ContextMapView state={state({ located: { element: { ...site.element, points: null, zones: [null], zone_points: [null] } } })} />);
+            expect(screen.queryByTestId('context-map-located')).toBeNull();
+            expect(legend()).toHaveTextContent('From the table: Civaux 2 — not placed on the map');
+        });
+
+        it('is named in a legend that removes the mark', () => {
+            const locate = vi.fn();
+            const { rerender } = render(<ContextMapView state={state({ located: site, locate })} />);
+            expect(screen.getByTestId('context-map-located-legend')).toHaveTextContent('From the table: Civaux 2');
+            fireEvent.click(screen.getByTestId('context-map-located-clear'));
+            expect(locate).toHaveBeenCalledWith(null);
+            rerender(<ContextMapView state={state({ locate })} />);
+            expect(screen.queryByTestId('context-map-located-legend')).toBeNull();
+            expect(screen.queryByTestId('context-map-located')).toBeNull();
+        });
+
+        it('comes into view, again when asked for again, and stays there when the overloads arrive', () => {
+            const { rerender } = render(<ContextMapView state={state({ highlights: [contingency] })} />);
+            const svg = screen.getByRole('img', { name: /Situation map/ });
+            const box = () => svg.getAttribute('viewBox')!.split(' ').map(Number);
+            rerender(<ContextMapView state={state({ highlights: [contingency], located: site })} />);
+            const framed = box();
+            const [x, y, w, h] = framed;
+            const at = highlightPoints(site, renderScale(payload().bounds))[0];
+            expect([x + w / 2, y + h / 2]).toEqual([expect.closeTo(at[0]), expect.closeTo(at[1])]);
+            rerender(<ContextMapView state={state({ highlights: [contingency, overload], located: site })} />);
+            expect(box()).toEqual(framed);
+            fireEvent.doubleClick(svg);
+            expect(box()).not.toEqual(framed);
+            rerender(<ContextMapView state={state({ highlights: [contingency, overload], located: { ...site } })} />);
+            expect(box()).toEqual(framed);
+        });
     });
 
     it('puts the zoom row bottom-left and the legend bottom-right, as on the network diagrams', () => {

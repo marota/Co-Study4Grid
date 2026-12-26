@@ -176,4 +176,22 @@ describe('useSuggestionReveal', () => {
         expect(shown(result)).toEqual(ids(3));
         expect([...result.current.controls.hiddenIds]).toEqual(['a3']);
     });
+
+    it('keeps the window while suggestions displayed during the analysis are joined by others', () => {
+        const live = baseArgs({ analysisLoading: true, liveDisplay: true, actionScores: {}, actions: { a5: ACTIONS.a5 } });
+        const { result, rerender } = renderHook((p: SuggestionRevealArgs) => useSuggestionReveal(p), { initialProps: live });
+        expect(shown(result)).toEqual(['a5']);
+        rerender({ ...live, actions: ACTIONS });
+        expect(shown(result)).toEqual(ids(3));
+        act(() => result.current.controls.onShowMore());
+        expect(shown(result)).toEqual(ids(6));
+        // The result event brings the scores, then the run ends.
+        rerender({ ...live, actions: ACTIONS, actionScores: SCORES });
+        rerender(baseArgs());
+        expect(shown(result)).toEqual(ids(6));
+        // The next analysis starts afresh.
+        rerender(baseArgs({ analysisLoading: true }));
+        rerender(baseArgs({ actionScores: { ...SCORES } }));
+        expect(shown(result)).toEqual(ids(3));
+    });
 });

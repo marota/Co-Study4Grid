@@ -6,159 +6,140 @@
 // This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface to help solve contigencies for a grid state under study.
 
 import { describe, expect, it } from 'vitest';
-import {
-    DEFAULT_BRANCH_FILTERS,
-    DEFAULT_BRANCH_SORT,
-    activeFilterCount,
-    branchTableCsv,
-    defaultSortDir,
-    filterBranchRows,
-    parseThreshold,
-    sortBranchRows,
-    voltageOptions,
-    zoneOptions,
-    endVoltages,
-    kindCounts,
-    kindSummary,
-    type BranchTableFilters,
-    type BranchTableRow,
-} from './branchTable';
+import { BRANCH_ALONE, branchRow, stateTable } from '../test/stateTables';
+import { NO_FILTERS, filterRows, pickOptions, sortRows, toCsv, type TableFilters } from './dataTable';
+import { branchTable, kindSummary, type BranchTableRow } from './branchTable';
+import type { StateTableData, TableState } from './stateTables';
 
-const branchRow = (id: string, patch: Partial<BranchTableRow> = {}): BranchTableRow => ({
-    id, name: id, kind: 'line',
-    vl1: `${id}_A`, vl2: `${id}_B`, vl1_name: `${id} A`, vl2_name: `${id} B`,
-    kv1: 400, kv2: 400, region1: null, region2: null, country1: null, country2: null,
-    p_before: 100, p_after: 100, p_delta: 0,
-    loading_before: 50, loading_after: 50, loading_delta: 0,
-    status_before: 'closed', status_after: 'closed',
-    ...patch,
-});
+const flows = (rows: BranchTableRow[], state: TableState = 'action', patch: Partial<StateTableData<BranchTableRow>> = {}) =>
+    stateTable(state, 'flows', rows, patch);
+const kept = (rows: BranchTableRow[], patch: Partial<TableFilters>) =>
+    filterRows(rows, branchTable(flows(rows)), { ...NO_FILTERS, ...patch }).map(r => r.id);
+const sorted = (rows: BranchTableRow[], sort?: { key: string; dir: 'asc' | 'desc' }, state: TableState = 'action') => {
+    const table = branchTable(flows(rows, state));
+    return sortRows(rows, table, sort ?? table.defaultSort).map(r => r.id);
+};
+const options = (rows: BranchTableRow[], key: string, on: string[] = [], patch: Partial<StateTableData<BranchTableRow>> = {}) => {
+    const table = branchTable(flows(rows, 'action', patch));
+    return pickOptions(rows, table, table.columns.find(c => c.key === key)!, on);
+};
+/** Its columns, as `group › header` — what the operator reads. */
+const headers = (state: TableState, rows = [branchRow('A')], patch: Partial<StateTableData<BranchTableRow>> = {}) =>
+    branchTable(flows(rows, state, patch)).columns.map(c => (c.group ? `${c.group.label} › ${c.label}` : c.label));
 
-const filters = (patch: Partial<BranchTableFilters>): BranchTableFilters => ({ ...DEFAULT_BRANCH_FILTERS, ...patch });
-const ids = (rows: BranchTableRow[]) => rows.map(r => r.id);
-
-describe('parseThreshold', () => {
-    it('reads an amplitude, a signed bound and an upper bound', () => {
-        expect(parseThreshold('50')).toEqual({ op: 'abs', value: 50 });
-        expect(parseThreshold(' ≥ 12,5 ')).toEqual({ op: 'abs', value: 12.5 });
-        expect(parseThreshold('>=3')).toEqual({ op: 'abs', value: 3 });
-        expect(parseThreshold('+5')).toEqual({ op: 'ge', value: 5 });
-        expect(parseThreshold('-5')).toEqual({ op: 'le', value: 5 });
-        expect(parseThreshold('−5')).toEqual({ op: 'le', value: 5 });
-        expect(parseThreshold('<20')).toEqual({ op: 'below', value: 20 });
+describe('the columns of the flows', () => {
+    it('are the state\'s own figures in N, with nothing to compare with', () => {
+        expect(headers('n')).toEqual(['Branch', 'Type', 'kV', 'End 1 › Substation', 'End 2 › Substation', 'Flow (MW)', 'Loading']);
     });
 
-    it('is null when empty and invalid when not a number', () => {
-        expect(parseThreshold('')).toBeNull();
-        expect(parseThreshold(undefined)).toBeNull();
-        expect(parseThreshold('abc')).toBe('invalid');
-        expect(parseThreshold('5-')).toBe('invalid');
+    it('are both states\' and the change for a contingency, for an action', () => {
+        const figures = (before: string, after: string) => [
+            ...[before, after, 'Δ'].map(c => `Active flow (MW) › ${c}`), ...[before, after, 'Δ pt'].map(c => `Loading › ${c}`),
+        ];
+        expect(headers('contingency').slice(5)).toEqual(figures('N', 'N-1'));
+        expect(headers('action').slice(5)).toEqual(figures('N-1', 'After'));
+        // Two elements out: an N-2.
+        expect(headers('contingency', undefined, { contingency: ['A', 'B'] }).slice(5)).toEqual(figures('N', 'N-2'));
+    });
+
+    it('add the regions when some are known, the countries of a grid that spans several', () => {
+        const place = { region1: 'Lyon', region2: 'Lyon', country1: 'FR', country2: 'FR' };
+        expect(headers('n', [branchRow('A', place)]).slice(3, 7))
+            .toEqual(['End 1 › Substation', 'End 1 › Region', 'End 2 › Substation', 'End 2 › Region']);
+        expect(headers('n', [branchRow('A', { ...place, region2: null, country2: 'CH' })]).slice(3, 9)).toEqual([
+            'End 1 › Substation', 'End 1 › Region', 'End 1 › Ctry', 'End 2 › Substation', 'End 2 › Region', 'End 2 › Ctry',
+        ]);
     });
 });
 
-describe('filterBranchRows', () => {
+describe('the filters of the flows', () => {
     const rows = [
-        branchRow('A', { kv1: 400, kv2: 400, region1: 'Lyon', region2: 'Lyon', country1: 'FR', country2: 'FR', loading_delta: 12, p_delta: -40 }),
-        branchRow('T', { kind: 'transformer', kv1: 400, kv2: 225, region1: 'Lyon', region2: 'Lyon', country1: 'FR', country2: 'FR', loading_delta: -8 }),
+        branchRow('A', { region1: 'Lyon', region2: 'Lyon', country1: 'FR', country2: 'FR', loading_delta: 12, p_delta: -40 }),
+        branchRow('T', { kind: 'transformer', kv2: 225, region1: 'Lyon', region2: 'Lyon', country1: 'FR', country2: 'FR', loading_delta: -8 }),
         branchRow('X', { kv1: 225, kv2: 225, region1: 'Lyon', region2: null, country1: 'FR', country2: 'CH', loading_delta: 3, loading_after: null }),
         branchRow('Échalas', { vl1_name: 'ÉCHALAS 225kV', kv1: 63, kv2: 63, loading_delta: null }),
     ];
 
-    it('keeps a branch with either end at a selected voltage', () => {
-        expect(ids(filterBranchRows(rows, filters({ voltages: [225] })))).toEqual(['T', 'X']);
-        expect(ids(filterBranchRows(rows, filters({ voltages: [400, 63] })))).toEqual(['A', 'T', 'Échalas']);
+    it('keep a branch with either end at a picked voltage', () => {
+        expect(kept(rows, { picks: { kv: ['225'] } })).toEqual(['T', 'X']);
+        expect(kept(rows, { picks: { kv: ['400', '63'] } })).toEqual(['A', 'T', 'Échalas']);
     });
 
-    it('filters a zone column by its own end, or by either end when asked', () => {
-        expect(ids(filterBranchRows(rows, filters({ zones: { country2: ['CH'] } })))).toEqual(['X']);
-        expect(filterBranchRows(rows, filters({ zones: { country1: ['CH'] } }))).toEqual([]);
-        expect(ids(filterBranchRows(rows, filters({ zones: { country1: ['CH'] }, eitherEnd: true })))).toEqual(['X']);
-        expect(ids(filterBranchRows(rows, filters({ zones: { region2: ['Lyon'] } })))).toEqual(['A', 'T']);
-        expect(ids(filterBranchRows(rows, filters({ zones: { region2: ['Lyon'] }, eitherEnd: true })))).toEqual(['A', 'T', 'X']);
-        // Two columns' filters both apply.
-        expect(ids(filterBranchRows(rows, filters({ zones: { region1: ['Lyon'], country2: ['FR'] } })))).toEqual(['A', 'T']);
-        expect(ids(filterBranchRows(rows, filters({ zones: { region1: [] } })))).toHaveLength(4);
+    it('read a zone at its own end, or at either end when asked', () => {
+        expect(kept(rows, { picks: { country2: ['CH'] } })).toEqual(['X']);
+        expect(kept(rows, { picks: { country1: ['CH'] } })).toEqual([]);
+        expect(kept(rows, { picks: { country1: ['CH'] }, options: ['either_end'] })).toEqual(['X']);
+        expect(kept(rows, { picks: { region2: ['Lyon'] } })).toEqual(['A', 'T']);
+        expect(kept(rows, { picks: { region2: ['Lyon'] }, options: ['either_end'] })).toEqual(['A', 'T', 'X']);
     });
 
-    it('keeps the cross-border branches only', () => {
-        expect(ids(filterBranchRows(rows, filters({ crossBorder: true })))).toEqual(['X']);
+    it('keep the cross-border branches only — offered when the grid spans several countries', () => {
+        expect(kept(rows, { options: ['cross_border'] })).toEqual(['X']);
+        const offered = (some: BranchTableRow[]) => branchTable(flows(some)).options.map(o => o.key);
+        expect(offered(rows)).toEqual(['either_end', 'cross_border']);
+        expect(offered(rows.slice(0, 2))).toEqual(['either_end']);
     });
 
-    it('applies each threshold to its column, a row without the figure failing it', () => {
-        expect(ids(filterBranchRows(rows, filters({ thresholds: { loading_delta: '5' } })))).toEqual(['A', 'T']);
-        expect(ids(filterBranchRows(rows, filters({ thresholds: { loading_delta: '+5' } })))).toEqual(['A']);
-        expect(ids(filterBranchRows(rows, filters({ thresholds: { loading_delta: '-5' } })))).toEqual(['T']);
-        expect(ids(filterBranchRows(rows, filters({ thresholds: { loading_delta: '<5' } })))).toEqual(['X']);
-        expect(ids(filterBranchRows(rows, filters({ thresholds: { p_delta: '30', loading_delta: '10' } })))).toEqual(['A']);
-        expect(ids(filterBranchRows(rows, filters({ thresholds: { loading_after: '0' } })))).toEqual(['A', 'T', 'Échalas']);
+    it('apply each threshold to its own figure', () => {
+        expect(kept(rows, { thresholds: { loading_delta: '5' } })).toEqual(['A', 'T']);
+        expect(kept(rows, { thresholds: { loading_delta: '-5' } })).toEqual(['T']);
+        expect(kept(rows, { thresholds: { p_delta: '30', loading_delta: '10' } })).toEqual(['A']);
+        expect(kept(rows, { thresholds: { loading_after: '0' } })).toEqual(['A', 'T', 'Échalas']);
     });
 
-    it('ignores an invalid threshold', () => {
-        expect(filterBranchRows(rows, filters({ thresholds: { loading_delta: 'abc' } }))).toHaveLength(4);
-    });
-
-    it('filters a text column by every word typed, in its name or its id, accents aside', () => {
-        expect(ids(filterBranchRows(rows, filters({ text: { name: 'echalas' } })))).toEqual(['Échalas']);
-        expect(ids(filterBranchRows(rows, filters({ text: { name: 't' } })))).toEqual(['T']);
-        expect(ids(filterBranchRows(rows, filters({ text: { vl1_name: 'echalas 225KV' } })))).toEqual(['Échalas']);
-        expect(ids(filterBranchRows(rows, filters({ text: { vl2_name: 'x_b' } })))).toEqual(['X']);
+    it('find a branch by its name or its id, a substation by its own', () => {
+        expect(kept(rows, { text: { name: 'echalas' } })).toEqual(['Échalas']);
+        expect(kept(rows, { text: { vl1_name: 'echalas 225KV' } })).toEqual(['Échalas']);
+        expect(kept(rows, { text: { vl2_name: 'x_b' } })).toEqual(['X']);
         // The branch's own name is not an end's.
-        expect(filterBranchRows(rows, filters({ text: { vl2_name: 'echalas 225kv' } }))).toEqual([]);
-        expect(ids(filterBranchRows(rows, filters({ text: { vl2_name: 'echalas 225kv' }, eitherEnd: true })))).toEqual(['Échalas']);
+        expect(kept(rows, { text: { vl2_name: 'echalas 225kv' } })).toEqual([]);
+        expect(kept(rows, { text: { vl2_name: 'echalas 225kv' }, options: ['either_end'] })).toEqual(['Échalas']);
         // Either end never widens the branch-name filter.
-        expect(ids(filterBranchRows(rows, filters({ text: { name: 'x_a' }, eitherEnd: true })))).toEqual([]);
+        expect(kept(rows, { text: { name: 'x_a' }, options: ['either_end'] })).toEqual([]);
     });
 });
 
-describe('sortBranchRows', () => {
+describe('the order of the flows', () => {
     const rows = [
-        branchRow('small', { loading_delta: 2, p_delta: 10 }),
+        branchRow('small', { loading_delta: 2, p_delta: 10, loading_after: 90 }),
         branchRow('drop', { loading_delta: -15, p_delta: -60 }),
-        branchRow('none', { loading_delta: null, p_delta: 90, loading_before: null }),
-        branchRow('rise', { loading_delta: 9, p_delta: 5, p_after: -300 }),
-        branchRow('tie', { loading_delta: 2, p_delta: 40 }),
+        branchRow('none', { loading_delta: null, p_delta: 90, loading_before: null, loading_after: null }),
+        branchRow('rise', { loading_delta: 9, p_delta: 5, p_after: -300, loading_after: 60 }),
+        branchRow('tie', { loading_delta: 2, p_delta: 40, loading_after: 55 }),
     ];
 
-    it('starts on the largest loading changes, whatever their sign, then the flow change', () => {
-        expect(ids(sortBranchRows(rows, DEFAULT_BRANCH_SORT))).toEqual(['drop', 'rise', 'tie', 'small', 'none']);
+    it('opens an action on what it changes the most, whatever the sign, then on the flow change', () => {
+        expect(sorted(rows)).toEqual(['drop', 'rise', 'tie', 'small', 'none']);
     });
 
-    it('keeps the rows without the figure last in both directions', () => {
-        expect(ids(sortBranchRows(rows, { key: 'loading_delta', dir: 'asc' })).at(-1)).toBe('none');
-        expect(ids(sortBranchRows(rows, { key: 'loading_before', dir: 'asc' })).at(-1)).toBe('none');
+    it('opens a state on its most loaded branches', () => {
+        const order = ['small', 'rise', 'tie', 'drop', 'none'];
+        expect(sorted(rows, undefined, 'contingency')).toEqual(order);
+        expect(sorted(rows.map(r => ({ ...r, ...BRANCH_ALONE })), undefined, 'n')).toEqual(order);
     });
 
-    it('sorts flows by their amplitude and names A → Z', () => {
-        expect(ids(sortBranchRows(rows, { key: 'p_after', dir: 'desc' }))[0]).toBe('rise');
-        expect(ids(sortBranchRows(rows, { key: 'name', dir: 'asc' }))).toEqual(['drop', 'none', 'rise', 'small', 'tie']);
-    });
-
-    it('opens a figure largest first and a text A → Z', () => {
-        expect(defaultSortDir('p_delta')).toBe('desc');
-        expect(defaultSortDir('kv')).toBe('desc');
-        expect(defaultSortDir('region1')).toBe('asc');
+    it('takes flows by their amplitude', () => {
+        expect(sorted(rows, { key: 'p_after', dir: 'desc' })[0]).toBe('rise');
+        expect(sorted(rows, { key: 'loading_before', dir: 'asc' }).at(-1)).toBe('none');
     });
 });
 
-describe('the pickers\' options', () => {
+describe('the pickers of the flows', () => {
     const rows = [
-        branchRow('A', { kv1: 400, kv2: 400 }),
-        branchRow('T', { kv1: 400, kv2: 225, country1: 'FR', country2: 'DE' }),
+        branchRow('A'),
+        branchRow('T', { kv2: 225, country1: 'FR', country2: 'DE' }),
         branchRow('B', { kv1: 225, kv2: 225, country1: 'FR', country2: 'FR' }),
     ];
 
-    it('lists the voltages highest first, a branch once at each of its ends\' voltages', () => {
-        expect(voltageOptions(rows)).toEqual([{ value: 400, count: 2 }, { value: 225, count: 2 }]);
+    it('list the voltages highest first, a branch once at each of its ends\' voltages', () => {
+        expect(options(rows, 'kv')).toEqual([{ value: '400', label: '400', count: 2 }, { value: '225', label: '225', count: 2 }]);
     });
 
-    it('lists a zone column\'s own values A → Z', () => {
-        expect(zoneOptions(rows, 'country1')).toEqual([{ value: 'FR', count: 2 }]);
-        expect(zoneOptions(rows, 'country2')).toEqual([{ value: 'DE', count: 1 }, { value: 'FR', count: 1 }]);
-        expect(zoneOptions(rows, 'region1')).toEqual([]);
-    });
-
-    it('lists both ends\' values when the end filters match either end', () => {
-        expect(zoneOptions(rows, 'country1', true)).toEqual([{ value: 'DE', count: 1 }, { value: 'FR', count: 2 }]);
+    it('list the countries by code and name, at either end when the filters read so', () => {
+        const countries = { FR: 'France', DE: 'Germany' };
+        expect(options(rows, 'country1', [], { countries })).toEqual([{ value: 'FR', label: 'FR — France', count: 2 }]);
+        expect(options(rows, 'country1', ['either_end'], { countries }).map(o => [o.label, o.count]))
+            .toEqual([['DE — Germany', 1], ['FR — France', 2]]);
     });
 });
 
@@ -172,51 +153,42 @@ describe('every kind of branch', () => {
         branchRow('H2', { kind: 'hvdc' }),
     ];
 
-    it('filters by kind', () => {
-        expect(ids(filterBranchRows(rows, filters({ kinds: ['hvdc', 'pst'] })))).toEqual(['P', 'H', 'H2']);
+    it('is filtered, listed and sorted by kind', () => {
+        expect(kept(rows, { picks: { kind: ['hvdc', 'pst'] } })).toEqual(['P', 'H', 'H2']);
+        expect(options(rows, 'kind').map(o => `${o.label} ${o.count}`))
+            .toEqual(['Line 1', 'Transformer 1', 'Phase shifter 1', '3-winding transformer 1', 'HVDC line 2']);
+        expect(sorted(rows, { key: 'kind', dir: 'asc' })[0]).toBe('T3');
     });
 
     it('reads a 3-winding transformer\'s third leg in the voltage and end-2 filters', () => {
-        expect(endVoltages(rows[3])).toEqual([400, 225, 63]);
-        expect(ids(filterBranchRows(rows, filters({ voltages: [63] })))).toEqual(['T3']);
-        expect(ids(filterBranchRows(rows, filters({ text: { vl2_name: 'low 63' } })))).toEqual(['T3']);
-        expect(voltageOptions(rows)).toEqual([{ value: 400, count: 6 }, { value: 225, count: 2 }, { value: 63, count: 1 }]);
+        expect(kept(rows, { picks: { kv: ['63'] } })).toEqual(['T3']);
+        expect(kept(rows, { text: { vl2_name: 'low 63' } })).toEqual(['T3']);
     });
 
-    it('counts the rows by kind, in the kinds\' order', () => {
-        expect(kindCounts(rows).map(o => [o.value, o.count])).toEqual([
-            ['line', 1], ['transformer', 1], ['pst', 1], ['transformer3', 1], ['hvdc', 2],
-        ]);
+    it('is counted by kind, in the kinds\' order', () => {
         expect(kindSummary(rows)).toBe('1 line · 1 transformer · 1 phase shifter · 1 3-winding transformer · 2 HVDC lines');
         expect(kindSummary([])).toBe('');
     });
-
-    it('sorts by kind and keeps the third leg in the CSV', () => {
-        expect(ids(sortBranchRows(rows, { key: 'kind', dir: 'asc' }))[0]).toBe('T3');
-        const [header, , , , t3] = branchTableCsv(rows).trim().split('\n');
-        expect(header).toContain('end3_kv');
-        expect(t3).toContain('LOW 63kV');
-    });
 });
 
-describe('activeFilterCount', () => {
-    it('counts the filters on, a threshold that parses each', () => {
-        expect(activeFilterCount(DEFAULT_BRANCH_FILTERS)).toBe(0);
-        expect(activeFilterCount(filters({
-            text: { name: ' x ', vl1_name: '  ' }, voltages: [400], crossBorder: true, eitherEnd: true,
-            zones: { region1: ['Lyon'], region2: [] },
-            thresholds: { p_delta: '5', loading_delta: 'abc', loading_after: '' },
-        }))).toBe(5);
-    });
-});
+describe('the CSV of the flows', () => {
+    const csv = (state: TableState, row: BranchTableRow) => {
+        const [header, line] = toCsv([row], branchTable(flows([row], state)).csv).trim().split('\n').map(l => l.split(','));
+        return Object.fromEntries(header.map((h, i) => [h, line[i]]));
+    };
 
-describe('branchTableCsv', () => {
-    it('writes a header and one quoted-as-needed line per row', () => {
-        const csv = branchTableCsv([branchRow('L1', { name: 'A, "B"', p_before: -12.5, loading_delta: null })]);
-        const [header, line] = csv.trim().split('\n');
-        expect(header.split(',')).toContain('loading_delta_pt');
-        expect(line.startsWith('L1,"A, ""B""",line,')).toBe(true);
-        expect(line).toContain(',-12.5,');
-        expect(line.split(',').at(-3)).toBe(''); // no loading change
+    it('names the states it compares', () => {
+        const row = branchRow('L1', { p_before: -12.5, loading_delta: null, vl3_name: 'LOW 63kV' });
+        expect(csv('action', row)).toMatchObject({
+            id: 'L1', kind: 'line', end3_name: 'LOW 63kV', p_n1_mw: '-12.5', p_after_mw: '100', p_delta_mw: '0',
+            loading_n1_pct: '50', loading_after_pct: '50', loading_delta_pt: '', status_n1: 'closed', status_after: 'closed',
+        });
+        expect(csv('contingency', row)).toMatchObject({ p_n_mw: '-12.5', p_n1_mw: '100', loading_n_pct: '50', status_n: 'closed' });
+    });
+
+    it('has the state\'s own figures alone without another state', () => {
+        const columns = Object.keys(csv('n', branchRow('L1', BRANCH_ALONE)));
+        expect(columns.slice(-3)).toEqual(['p_n_mw', 'loading_n_pct', 'status_n']);
+        expect(columns.some(c => c.includes('delta'))).toBe(false);
     });
 });

@@ -13,6 +13,7 @@ import os
 import tempfile
 import threading
 import zipfile
+from typing import Any
 
 from expert_backend.services.context_map.plants import load_plant_names, resolve_plants_path
 from expert_backend.services.equipment_names import (
@@ -23,6 +24,25 @@ from expert_backend.services.equipment_names import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def elements_with_permanent_limit(network: Any) -> set[str]:
+    """Ids of the elements that have at least one permanent current limit.
+
+    pypowsybl indexes that table by (element_id, side, type,
+    acceptable_duration, group_name): they are only columns after
+    ``reset_index``.
+    """
+    # Nothing but the index is read here: `attributes=[]` leaves out the other
+    # columns (~90 ms of 265 on the 55 k rows of the PyPSA-EUR France grid).
+    # pandas calls a frame without columns `.empty`, hence `len(index)`.
+    limits = network.get_operational_limits(attributes=[])
+    if limits is None or len(limits.index) == 0:
+        return set()
+    limits = limits.reset_index()
+    permanent = limits[(limits["type"] == "CURRENT") & (limits["acceptable_duration"] == -1)]
+    return set(permanent["element_id"])
+
 
 class NetworkService:
     def __init__(self):
@@ -365,29 +385,7 @@ class NetworkService:
         """Return the list of element IDs that have at least one permanent operational limit."""
         if not self.network:
             raise ValueError("Network not loaded")
-
-        # Narrow query — only (element_id, type, acceptable_duration) are
-        # consumed below, and all three live in the pypowsybl MultiIndex.
-        # `value`, `element_type`, `name`, `group_name` are fetched by the
-        # default call but unused here. `attributes=[]` drops those
-        # columns and saves ~90 ms on the 55 k-row limit table of the
-        # PyPSA-EUR France grid (265 ms → 175 ms). A `6835 × 0`
-        # DataFrame is reported as `.empty` by pandas, so we check
-        # `len(index)` instead.
-        limits = self.network.get_operational_limits(attributes=[])
-        if limits is None or len(limits.index) == 0:
-            return []
-
-        limits = limits.reset_index()
-        # Filter for limits of type 'CURRENT' with acceptable_duration == -1 (permanent)
-        # Note: some networks might use 'THERMAL' or other types, but 'CURRENT' is standard for ampere limits.
-        # Expert Assist uses 'CURRENT' (see recommender_service.py:601)
-        permanent_limits = limits[(limits['type'] == 'CURRENT') & (limits['acceptable_duration'] == -1)]
-        if permanent_limits.empty:
-            return []
-
-        ids = sorted(permanent_limits['element_id'].unique().tolist())
-        return ids
+        return sorted(elements_with_permanent_limit(self.network))
 
     def get_voltage_levels(self) -> list:
         if not self.network:

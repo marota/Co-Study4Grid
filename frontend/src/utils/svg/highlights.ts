@@ -31,6 +31,33 @@ export const getBackgroundLayer = (container: HTMLElement): Element | null => {
 };
 
 /**
+ * A copy of `el` for the background `layer`, drawn where `el` is: the halo
+ * class `className` gives it its look, without the colours the Impacts /
+ * Loading views put on the original.
+ */
+const haloClone = (el: Element, layer: Element, className: string): SVGGraphicsElement => {
+    const clone = el.cloneNode(true) as SVGGraphicsElement;
+    clone.classList.add(className, 'nad-highlight-clone');
+    clone.classList.remove('nad-delta-positive', 'nad-delta-negative', 'nad-delta-grey', ...LOADING_CLASSES);
+    clone.removeAttribute('id');
+    // A voltage level's group holds its buses, each with its own id.
+    clone.querySelectorAll('[id]').forEach(part => part.removeAttribute('id'));
+    clone.style.display = 'block';
+    clone.style.visibility = 'visible';
+    try {
+        const elCTM = (el as SVGGraphicsElement).getScreenCTM();
+        const layerCTM = (layer as SVGGraphicsElement).getScreenCTM();
+        if (elCTM && layerCTM) {
+            const m = layerCTM.inverse().multiply(elCTM);
+            clone.setAttribute('transform', `matrix(${m.a}, ${m.b}, ${m.c}, ${m.d}, ${m.e}, ${m.f})`);
+        }
+    } catch (e) {
+        console.warn('Failed to get CTM for highlight:', e);
+    }
+    return clone;
+};
+
+/**
  * Apply the constraint's brick-orange halo to overloaded line edges on a given SVG container.
  */
 export const applyOverloadedHighlights = (
@@ -427,26 +454,7 @@ export const applyContingencyHighlight = (
         if (!el) continue;
 
         if (backgroundLayer) {
-            const clone = el.cloneNode(true) as SVGGraphicsElement;
-            clone.classList.add('nad-contingency-highlight');
-            clone.classList.add('nad-highlight-clone');
-            clone.classList.remove('nad-delta-positive', 'nad-delta-negative', 'nad-delta-grey', ...LOADING_CLASSES);
-            clone.removeAttribute('id');
-
-            clone.style.display = 'block';
-            clone.style.visibility = 'visible';
-
-            try {
-                const elCTM = (el as SVGGraphicsElement).getScreenCTM();
-                const bgCTM = (backgroundLayer as SVGGraphicsElement).getScreenCTM();
-                if (elCTM && bgCTM) {
-                    const relativeCTM = bgCTM.inverse().multiply(elCTM);
-                    const matrixStr = `matrix(${relativeCTM.a}, ${relativeCTM.b}, ${relativeCTM.c}, ${relativeCTM.d}, ${relativeCTM.e}, ${relativeCTM.f})`;
-                    clone.setAttribute('transform', matrixStr);
-                }
-            } catch (e) {
-                console.warn('Failed to get CTM for contingency highlight:', e);
-            }
+            const clone = haloClone(el, backgroundLayer, 'nad-contingency-highlight');
 
             // Beneath every other halo, whatever order they were applied in:
             // it is the widest, so an overload on a twin circuit keeps
@@ -456,4 +464,35 @@ export const applyContingencyHighlight = (
             el.classList.add('nad-contingency-highlight');
         }
     }
+};
+
+/** Take the inspected element's outline off a diagram, or off a copy of one. */
+export const removeInspectedOutline = (root: Element) => {
+    root.querySelectorAll('.nad-inspected').forEach(el => el.remove());
+};
+
+/**
+ * Outline the element the operator inspects: the row clicked in a table, a
+ * name, the Inspect field. Two strokes under it — the app's blue, then the
+ * diagram's own background — so that it keeps its colour (voltage, loading,
+ * impact). Last in the background layer: over the overload and contingency
+ * halos, which are wider and still show around it. Without an element, or
+ * with one this diagram does not draw, there is none.
+ */
+export const applyInspectedOutline = (
+    container: HTMLElement | null,
+    metaIndex: MetadataIndex | null,
+    elementId: string | null,
+) => {
+    if (!container) return;
+    removeInspectedOutline(container);
+    if (!metaIndex || !elementId) return;
+    const drawn = metaIndex.nodesByEquipmentId.get(elementId) ?? metaIndex.edgesByEquipmentId.get(elementId);
+    const el = drawn?.svgId ? getIdMap(container).get(drawn.svgId) : undefined;
+    const layer = el ? getBackgroundLayer(container) : null;
+    if (!el || !layer) return;
+    const rim = haloClone(el, layer, 'nad-inspected');
+    const core = rim.cloneNode(true) as SVGGraphicsElement;
+    core.classList.add('nad-inspected--core');
+    layer.append(rim, core);
 };

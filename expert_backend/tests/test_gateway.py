@@ -390,9 +390,10 @@ def _free_socket() -> socket.socket:
 
 
 @pytest.fixture
-def live_gateway(project_root):
+def live_gateway(project_root, monkeypatch):
     import uvicorn
 
+    monkeypatch.delenv("COSTUDY4GRID_SIMULATION_HELPERS")  # set by conftest: here, the gateway's own
     # A short directory: Unix socket paths are limited to ~108 bytes.
     run_dir = Path(tempfile.mkdtemp(prefix="cs4g-t-"))
     pool = WorkerPool(
@@ -427,6 +428,7 @@ def test_live_streams_are_relayed_as_they_come(live_gateway):
         wa, wb = c.get(f"/s/{a}/api/whoami").json(), c.get(f"/s/{b}/api/whoami").json()
         assert wa["pid"] != wb["pid"], "each player has their own process"
         assert wa["overflow_dir"] != wb["overflow_dir"], "and their own overflow-graph folder"
+        assert wa["helpers"] == "0", "no other process out of their memory reservation"
 
         arrivals = []
         t0 = time.perf_counter()

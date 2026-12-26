@@ -22,6 +22,7 @@ function makePopupWindow(): Window {
 describe('useOverflowIframe', () => {
     const noopArgs = {
         pdfUrl: '/results/pdf/foo.html' as string | null | undefined,
+        shown: true,
         overflowPinsEnabled: false,
         overflowPins: [] as ReadonlyArray<OverflowPin>,
         overviewFilters: undefined,

@@ -503,6 +503,18 @@ def switch_names(
     return out
 
 
+def _switch_places(network: Any, switch_ids: list[str]) -> Any:
+    """The voltage level of each of ``switch_ids``. Read for them only — the
+    table of a national grid has 100,000 switches, and an action moves a few.
+    One id the network does not know fails that read: the whole table then
+    answers for the others."""
+    try:
+        return network.get_switches(attributes=["voltage_level_id"], id=switch_ids)
+    except Exception as e:
+        logger.debug("get_switches(id=%s) failed: %s", switch_ids, e)
+        return _table(network, "get_switches", ["voltage_level_id"])
+
+
 def manual_action_names(
     network: Any,
     content: dict[str, Any],
@@ -516,7 +528,7 @@ def manual_action_names(
     names.update(element_names)
     switch_ids = [str(s) for s in (content.get("switches") or {})]
     if switch_ids:
-        df = _table(network, "get_switches", ["voltage_level_id"])
+        df = _switch_places(network, switch_ids)
         vl_of = dict(zip(map(str, df.index), _column(df, "voltage_level_id"))) if df is not None else {}
         for vl in {str(vl_of[s]) for s in switch_ids if s in vl_of}:
             names.update(switch_names(network, vl, element_names))

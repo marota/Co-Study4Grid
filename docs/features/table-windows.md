@@ -4,7 +4,7 @@ Three tables open as **table windows** (`components/FloatingWindow.tsx`):
 
 | Window | Opened by | Name (own window / logs) |
 |---|---|---|
-| The action card's **Table** (`BranchTablePanel`) — every branch, N-1 → after the action | the card's ▤ pictogram | `costudy4grid_branch_table` |
+| The **state tables** (`StateTableWindow`) — every branch and every injection of the Context, N, N-1 or after-action state ([`state-tables.md`](state-tables.md)) | the ▤ pictogram of a tab, or of an action card | `costudy4grid_state_table` |
 | **Manual Selection**, once the analysis has scored actions (`ActionSearchDropdown`, `wide`) — the score tables per action type | *+ Manual Selection* | `costudy4grid_manual_selection` / `manual_selection` |
 | **Combine Actions** (`CombinedActionsModal`) — Computed / Explore Pairs | *++ Combine* | `costudy4grid_combine` / `combine` |
 
@@ -35,7 +35,9 @@ the app's window whole:
    (`useDetachedWindow.place`). Refused, or in a browser without the API, it
    opens in a window on the app's screen, for the operator to drag across.
 
-Closing that window closes the table.
+Closing that window closes the table. Its title names what it shows, and
+follows a state table from one state to the next (`Co-Study4Grid — Contingency
+(N-1) — table`).
 
 Whatever the window's size, the table inside takes its whole height —
 Combine's Computed Pairs table and Explore Pairs list included (the list
@@ -55,10 +57,11 @@ the two (`DetachableTabHost`), never re-read.
 
 ## Beside the diagrams
 
-- While one floats, every zoom on an element (a Table row, a card's line,
-  the Inspect field) frames it in the largest part of the diagram the
+- While one floats, every zoom on an element (a state table's row, a card's
+  line, the Inspect field) frames it in the largest part of the diagram the
   floating windows leave in sight (`utils/diagramOcclusion.ts`,
-  `useDiagrams.zoomToElement`).
+  `useDiagrams.zoomToElement`; on the Context map, `ContextMapView`'s own
+  framing).
 - The floating windows and the SLD overlay come in front when touched:
   the one touched last above the others (`bringToFront`; z-index 2000,
   2002 for the front window, 2003 for the SLD) — under the modals (Settings,
@@ -68,7 +71,7 @@ the two (`DetachableTabHost`), never re-read.
 
 ## Logs
 
-`branch_table_detached` / `branch_table_attached` (`auto: true` when it
+`state_table_detached` / `state_table_attached` (`auto: true` when it
 opened beside the app by itself) and `table_window_moved` (`window`,
 `detached`, `auto`) for Manual Selection and Combine; `view_state` carries
 `tables_beside_app` and `other_screen`

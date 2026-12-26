@@ -23,7 +23,7 @@ class TestPerformanceBudgets:
             'element_id': obs.name_line,
             'type': ['CURRENT'] * n_lines,
             'acceptable_duration': [-1] * n_lines,
-        })
+        }).set_index(['element_id', 'type', 'acceptable_duration'])
         network.get_operational_limits.return_value = limits_df
         return obs
 

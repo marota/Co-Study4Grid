@@ -117,7 +117,10 @@ const GEO_PZ_OPTIONS = {
  * are spread. The view frames the contingency, the overloads, the pins and
  * the graph; zoom, Unzoom, the asset focus and, detached, the Tie work as on
  * the state tabs. Voltage levels: hover name, click zooms on it,
- * double-click opens its SLD.
+ * double-click opens its SLD. A click on a line of a null-flow path (a
+ * dashed reconnectable line, or a line on its way) lights the loop its
+ * reconnection closes and dims the rest, until Show all, Esc, a click on
+ * empty space or a second click on that line.
  */
 const OverflowGeoView: React.FC<OverflowGeoViewProps> = ({
     pdfUrl, n1Diagram, n1MetaIndex, visible, actions, monitoringFactor, displayName, onVlOpen,
@@ -396,6 +399,34 @@ const OverflowGeoView: React.FC<OverflowGeoViewProps> = ({
                     padding: `${space[2]} ${space[3]}`, borderRadius: radius.md, border: `1px solid ${colors.border}`,
                     fontSize: text.sm, fontStyle: hint && !analysisLoading ? 'italic' : 'normal',
                 }}>{status ?? hint}</div>
+            )}
+            {visible && geo.loop && (
+                <div data-testid="overflow-geo-loop-chip" style={{
+                    position: 'absolute', top: space[2], left: '50%', transform: 'translateX(-50%)', zIndex: 31,
+                    display: 'flex', alignItems: 'center', gap: space[2], maxWidth: '60%',
+                    padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
+                    background: colors.surface, color: colors.textPrimary, border: `1px solid ${colors.border}`,
+                    borderRadius: radius.lg, fontSize: text.sm, boxShadow: '0 1px 4px rgba(0,0,0,0.15)',
+                }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        Reconnection loop{geo.loop.lines.length > 1 ? 's' : ''}:{' '}
+                        <b>{geo.loop.lines.map(l => displayName?.(l) ?? l).join(', ')}</b>
+                        {' '}· {geo.loop.edges.size} line{geo.loop.edges.size > 1 ? 's' : ''}
+                    </span>
+                    <button
+                        type="button"
+                        data-testid="overflow-geo-loop-clear"
+                        title="Show the whole graph (Esc)"
+                        onClick={() => geo.clearLoop('show_all')}
+                        style={{
+                            flexShrink: 0, border: 'none', borderRadius: radius.md, cursor: 'pointer',
+                            padding: `${space.half} ${space[2]}`, fontSize: text.sm,
+                            background: colors.brand, color: colors.textOnBrand,
+                        }}
+                    >
+                        ✕ Show all
+                    </button>
+                </div>
             )}
             {visible && (
                 <PinCardPopover

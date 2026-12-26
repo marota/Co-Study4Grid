@@ -120,6 +120,7 @@ toggle. Bumping the floor is an
 | `in_red_loop=True`     | `tag_red_loops(lines, nodes)`            | `Red-loop paths` layer       |
 | `on_constrained_path=True` | `tag_constrained_path(lines, nodes)` | `Constrained path` layer     |
 | `in_evacuation_antenna=True` | `tag_structural_antennas` (recommender ≥ 0.3.4) | `Evacuation antennas` layer |
+| `reconnection_loops="L1 L2"` | the null-flow step (expertop4grid ≥ 0.3.6) | a click on the line lights its reconnection loop |
 
 `is_overload` is a strict subset of `is_monitored` — every overload
 is also a low-margin line; the inverse is not true.
@@ -136,6 +137,18 @@ filters layers, so the new layer shows up as is. The analysis
 `attachment_sub_name`, `export_mw`, …), and their generators become
 curtailment / redispatch levers — see
 [`curtailment-loadshedding-pst-actions.md`](curtailment-loadshedding-pst-actions.md) § 8.
+
+**Reconnection loops** (expertop4grid 0.3.6). A null-flow path carries no
+report until its open line is reconnected, so it is drawn at the width
+floor and reads like every other zero-report line. The null-flow step
+tags each of its lines with `reconnection_loops`: the open lines whose
+reconnection makes the path a loop, space-separated (those cutting it;
+an open line beside a line in service does not). A click on such a line
+lights the loop — the dashed open line its own, any other line every loop
+it is on — and dims the rest: in the viewer (both layouts' iframe, which
+names it in the selection chip, § 4d) and in the Geo view (§ 4), whose
+`/api/overflow-graph` lists them on each line. Graphs drawn before 0.3.6
+carry no tag: nothing to click.
 
 ### 2.3 Recommender wiring
 
@@ -300,6 +313,17 @@ the state tabs (`components/OverflowGeoView.tsx`):
   `data-vl-name` for the click layer — [vl-disk-interactions.md § Names and
   rings a view draws itself](vl-disk-interactions.md)); a dimmed node stays
   inert. (The Hierarchical view's nodes open the SLD on a double-click.)
+- **Reconnection loops** (`useOverflowGeoGraph`, `loopSelectionOf`): a
+  line carrying `reconnection_loops` (§ 2.2) gets a 14 px transparent
+  stroke over it (`nad-overflow-edge__hit`, inert when dimmed). A click on
+  it lights the loop — a dashed open line its own, any other line every
+  loop it is on — whatever the layers and the report threshold, and dims
+  the rest; its labels alone stay. A chip at the top names it (display
+  names) with the count of its lines and a **✕ Show all** button. Show
+  all, Esc, a second click on the line or a click on empty space (not a
+  graph node, not a pin) let it go; a pan is no click (`CLICK_SLOP_PX`);
+  a new graph drops it. Logged as `overflow_loop_selected` (`line`,
+  `loops`) and `overflow_loop_cleared` (`reason`).
 - **Layers panel** (`OverflowGeoLayersPanel.tsx`, top-left): the
   viewer's layers by section with their counts and the layer rule of the
   hierarchical view (§ 3, Membership-based dim model: an unticked layer
@@ -334,10 +358,11 @@ the state tabs (`components/OverflowGeoView.tsx`):
   the Remedial action tab glowing until visited. Logged as the overview
   was (`overview_*`), the SLD double-click as the iframe's
   (`overflow_pin_double_clicked`).
-- **Switching** (`useOverflowLayout`) is a view change, no server call:
-  the iframe stays mounted (hidden) so the hierarchical view keeps its
-  state. Geo needs the N-1 diagram (the button says so when it is
-  missing), no `grid_layout.json`.
+- **Switching** (`useOverflowLayout`) is a view change. The iframe is
+  mounted the first time its view is opened on a graph — the server lays
+  it out then, not after each analysis — and kept, hidden, so the
+  hierarchical view keeps its state. Geo needs the N-1 diagram (the
+  button says so when it is missing), no `grid_layout.json`.
 
 ---
 
@@ -454,6 +479,11 @@ unticked layer dims every line it holds, whatever else holds it.
   served unchanged: the antenna still leaves, the view stays.
 - Edge labels get an outline of the canvas colour (`paint-order: stroke`),
   dark in the dark theme.
+- **A selection wins** — a node's neighbourhood or a reconnection loop
+  (§ 2.2): what it lights stays lit under the threshold
+  (`.has-selection .cs4g-below.hl`), and a folded chain follows it: lit
+  with one of its lines, dimmed with the rest otherwise (the folded lines
+  themselves are hidden, so the chain shows their state).
 
 ### Back to the whole graph after a selection
 
@@ -465,15 +495,19 @@ brought the whole graph back. `services/overflow_selection.py`
 (`SELECTION_BLOCK`, injected after the readability block):
 
 - **a click on empty space** clears the selection (not one on an edge, a
-  fold or a pin), and so does **the selected node clicked again**;
-- while a node is selected, a chip at the graph's top left names it (its
-  label, not its id) with a **✕ Show all** button, and the sidebar's
-  *Selection* section has a **Clear selection** one; the chip follows the
-  viewer's classes (`has-selection`, `selected`), so Esc hides it too;
+  fold or a pin), and so does **the selected node clicked again**, or the
+  line whose reconnection loop is selected (§ 2.2);
+- while a node or a reconnection loop is selected, a chip at the graph's
+  top left names it (a node by its label, not its id; a loop by its open
+  lines, `Reconnection loop: …`) with a **✕ Show all** button, and the
+  sidebar's *Selection* section has a **Clear selection** one; the chip
+  follows the viewer's classes (`has-selection`, `selected`), so Esc hides
+  it too;
 - **a drag is a pan, not a click** (over 4 px of travel, `CLICK_SLOP_PX`):
   it neither selects nor clears — the viewer cleared whenever a pan ended
   on another element than it started on — nor opens a pin;
-- the viewer's hint lists every way back.
+- the viewer's hint lists every way back, and the click on a line of a
+  null-flow path when the graph has some.
 
 The script clears as the viewer's own `clearSelection` does (the classes,
 *Nothing selected.*), which its closure keeps out of reach.
@@ -1110,7 +1144,7 @@ enforce these field sets.
 | `expert_backend/services/overflow_relayout.py` | The hierarchical graph laid out again with `dot`: names, font, NAD voltage rings, sqrt widths, backbone, halos (§ 4c). |
 | `expert_backend/services/overflow_readability.py` | The layer rule (an unticked layer takes its members off, § 3), report threshold, passive-chain folding, unticked evacuation antennas leaving the drawing (+ the view hook), app font and label outlines in the iframe (§ 4d); the Impacts palette constants. |
 | `expert_backend/services/analysis/overflow_cut.py` | The overflow analysis as a card: the lines the graph cut, the `disco_` id, the dictionary entries it lacks, the step-2 card (§ 6.8b). |
-| `expert_backend/services/overflow_selection.py` | Back to the whole graph after selecting a node: empty space, the selected node again, *Show all* chip, *Clear selection*; a pan is not a click (§ 4d). |
+| `expert_backend/services/overflow_selection.py` | Back to the whole graph after selecting a node or a reconnection loop: empty space, the selected node or line again, *Show all* chip, *Clear selection*; a pan is not a click (§ 4d). |
 | `frontend/src/utils/svg/pinGlyph.js` | **SHARED** plain-JS pin-glyph factory, consumed by both `actionPinRender.ts` and the iframe overlay. |
 | `frontend/src/utils/svg/pinGlyph.d.ts` | TypeScript declarations for the shared module. |
 | `frontend/src/utils/svg/actionPinRender.ts` | Action Overview NAD pin renderer; calls the shared `createPinGlyph`. |
@@ -1155,7 +1189,9 @@ enforce these field sets.
   holds, a node layer its nodes only, a node without a line by its layers,
   *Unselect all* then one tick, *Select all* back to nothing; the viewer's
   rule alone, then overridden; a folded chain dimmed with its lines, folded
-  before or after the untick); an unticked antenna run in jsdom (skipped without
+  before or after the untick; a folded chain lit with a selected line of its
+  own, back when the selection ends, lit when folded during one); an unticked
+  antenna run in jsdom (skipped without
   `frontend/node_modules`): its edges and stranded nodes hidden, an edge on
   a ticked red loop kept, the fitted box and ⟲, everything back on
   *Select all*.
@@ -1165,7 +1201,9 @@ enforce these field sets.
   polygon), the node again, *Show all*, *Clear selection* and Esc clear it,
   another node moves it, an edge or a pin keeps it, and a pan — over empty
   space, ending on the graph group, starting on a node — neither clears
-  nor selects.
+  nor selects; on a page with reconnection loops, the chip names the loop
+  of a line clicked, the line again, empty space and *Show all* clear it,
+  and the hint offers the click.
 - `test_overflow_cut.py` — the overflow analysis's card (§ 6.8b): the
   lines the graph cut (kept overloads, then extras; none in antenna mode),
   the sorted `disco_` id, the disconnections the dictionary lacks, the
@@ -1200,7 +1238,9 @@ enforce these field sets.
   view: routing along branches and orientation, roles (black = overload),
   widths, layers / threshold dimming, fit, the drawn layer (halo / casing
   / arrow, rings, names placed without overlap), the dimmed copy, the
-  panel and its logging, pins by default, the view before any graph.
+  panel and its logging, pins by default, the view before any graph, the
+  reconnection loop a click lights (`loopSelectionOf`, the hit stroke, the
+  chip, the four ways back, the threshold overridden, the logging).
 - `components/OverflowGeoView.pins.test.tsx` — the actions overview it
   absorbed (pins, popover, filters, fit, inspect, logging).
 - `hooks/useOverflowLayout.test.ts` — Geo by default.

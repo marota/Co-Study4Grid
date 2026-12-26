@@ -166,3 +166,15 @@ class TestSanitizeForJson:
         # np.bool_ may not be a subclass of np.integer in newer numpy,
         # so it may fall through to str representation
         assert result in (1, True, "True")
+
+
+@pytest.mark.parametrize("value, expected", [
+    (float("nan"), None), (float("inf"), None), (-0.0, -0.0), (5, 5), ("a", "a"), (None, None), (True, True),
+    (np.float64("nan"), None), (np.float64(1.5), 1.5), (np.int32(3), 3), (np.str_("a"), "a"),
+    ((1, 2.0), [1, 2.0]), ({1: {"a": float("nan")}, "b": [np.int64(1), (None,)]}, {"1": {"a": None}, "b": [1, [None]]}),
+])
+def test_the_exact_types_shortcut_changes_nothing(value, expected):
+    """Plain values return at once; every other type still meets the general rules."""
+    result = sanitize_for_json(value)
+    assert result == expected
+    assert type(result) is type(expected) or isinstance(value, np.str_)

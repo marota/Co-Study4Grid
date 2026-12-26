@@ -15,8 +15,8 @@ deepdiff==8.6.1
 docutils==0.21.2
 exceptiongroup==1.3.1
 executing==2.2.1
-expert_op4grid_recommender==0.3.5
-ExpertOp4Grid==0.3.5
+expert_op4grid_recommender==0.3.8.post1
+ExpertOp4Grid==0.3.6.post1
 fastapi==0.129.0
 fonttools==4.61.0
 geojson==3.2.0

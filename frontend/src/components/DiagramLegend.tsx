@@ -12,7 +12,8 @@ import { colors, radius, space, text } from '../styles/tokens';
 interface DiagramLegendProps {
   /** Which diagram tab the legend overlays. Drives which entries
    *  appear: contingency only on N-1 / Overflow Analysis & Actions (Geo) /
-   *  action, action target only on action. */
+   *  action, action target only on action, inspected element on the state
+   *  tabs only. */
   tabId: TabId;
   /**
    * Voltage levels currently visible in the diagram (kV). Used to
@@ -72,6 +73,9 @@ export default function DiagramLegend({ tabId, uniqueVoltages, vlNamesHidden, fl
       list.push({ color: 'var(--signal-action-target)', label: 'Action target', detail: 'pink halo on the remedial action' });
     }
     list.push({ color: 'var(--signal-overload)', label: 'Overloaded line', detail: 'brick-orange halo (ρ ≥ 100% of monitoring factor)' });
+    if (tabId !== 'overflow') {
+      list.push({ color: colors.brand, label: 'Inspected element', detail: "blue outline (a table's row, a name, the Inspect field)" });
+    }
     if (flowMetric === 'loading') {
       list.push({ color: 'var(--signal-loading-low)', label: 'Loading below 50 %', detail: 'grey line, % of the permanent limit' });
       list.push({

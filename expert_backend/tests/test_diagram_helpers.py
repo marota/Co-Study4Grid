@@ -441,6 +441,15 @@ class TestGetNetworkFlows:
         assert out["p1"]["L1"] == 10.0
         assert out["vl2"]["T1"] == "VL_C"
 
+    def test_reads_only_the_columns_it_uses(self):
+        """The full tables cost twice as much, at every click on a card."""
+        table = self._line_df(["L1"], [1.0], [1.0], [1.0], [1.0], ["A"], ["B"])
+        net = MagicMock()
+        net.get_lines.return_value = net.get_2_windings_transformers.return_value = table
+        flows.get_network_flows(net)
+        for read in (net.get_lines, net.get_2_windings_transformers):
+            read.assert_called_once_with(attributes=["p1", "p2", "q1", "q2", "voltage_level1_id", "voltage_level2_id"])
+
     def test_fills_nan_with_zero(self):
         lines = self._line_df(["L1"], [float("nan")], [0.0], [0.0], [0.0], ["A"], ["B"])
         net = MagicMock()

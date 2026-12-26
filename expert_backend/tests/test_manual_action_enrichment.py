@@ -13,7 +13,7 @@ class TestManualActionEnrichment:
         return s
 
     @pytest.fixture
-    def mock_env(self):
+    def mock_env(self, stub_network_variants):
         with patch("expert_backend.services.recommender_service.RecommenderService._get_simulation_env") as mock_get_env:
             env = MagicMock()
             mock_get_env.return_value = env

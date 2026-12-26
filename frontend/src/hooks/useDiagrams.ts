@@ -173,12 +173,18 @@ export interface DiagramsState {
   inspectQuery: string;
   setInspectQuery: (v: string) => void;
   /**
-   * Sets `inspectQuery` AND records which tab the auto-zoom effect
-   * should target on its next tick. Used by per-tab inspect overlays
-   * rendered inside a detached popup — they need to zoom their own
-   * tab, not the main window's `activeTab`.
+   * Sets `inspectQuery` AND asks the auto-zoom effect to frame it on that
+   * tab — not on the main window's `activeTab`: the tab may be in a window
+   * of its own. Each call is served, the element already inspected included:
+   * in another tab, or on this one after a pan.
    */
   setInspectQueryForTab: (targetTab: TabId, query: string) => void;
+  /**
+   * The element the operator inspects: outlined in every state
+   * (`useDiagramHighlights`) as long as the Inspect field reads it. By its id
+   * in the diagrams' metadata; null for none.
+   */
+  inspectedElement: string | null;
 
   // SVG Container Refs
   nSvgContainerRef: RefObject<HTMLDivElement | null>;
@@ -400,6 +406,9 @@ export function useDiagrams(
   // ViewBox
   const [originalViewBox, setOriginalViewBox] = useState<ViewBox | null>(null);
   const [inspectQuery, setInspectQuery] = useState('');
+  // The element last framed, void as soon as the field reads something else.
+  const [framed, setFramed] = useState<{ query: string; element: string | null }>({ query: '', element: null });
+  if (framed.query !== inspectQuery) setFramed({ query: inspectQuery, element: null });
 
   // SVG Refs
   const nSvgContainerRef = useRef<HTMLDivElement>(null);
@@ -443,13 +452,13 @@ export function useDiagrams(
   // Zoom state
   const lastZoomState = useRef({ query: '', branch: '' });
   const actionSyncSourceRef = useRef<ViewBox | null>(null);
-  // When a detached-tab overlay drives an inspect query, it records
-  // which tab the auto-zoom should target here (rather than the
-  // main-window `activeTab`). Cleared when the query changes via the
-  // main-window overlay or when inspect is cleared. Using a ref
-  // rather than state avoids triggering an extra render just to
-  // carry the target forward into the effect.
-  const inspectFocusTabRef = useRef<TabId | null>(null);
+  // What was last asked for on a given tab (`setInspectQueryForTab`): a new
+  // object each time, so that the auto-zoom effect runs for the element
+  // already inspected too. Served once (`servedRequestRef`), when its tab has
+  // a diagram on screen — for the Context map, which has none, on the first
+  // tab opened that has; void as soon as `inspectQuery` reads something else.
+  const [inspectRequest, setInspectRequest] = useState<{ tab: TabId; query: string } | null>(null);
+  const servedRequestRef = useRef<{ tab: TabId; query: string } | null>(null);
 
   // Contingency refs
   const committedBranchRef = useRef<string[]>([]);
@@ -780,11 +789,8 @@ export function useDiagrams(
     }
   }, [selectedActionId, actionPZ.viewBox, n1PZ.viewBox, nPZ.viewBox, nDiagram, n1Diagram, nMetaIndex, n1MetaIndex, actionDiagramCacheRef]);
 
-  // Helper used by per-tab inspect overlays: records which tab
-  // should be zoomed on the auto-zoom effect's next tick, then
-  // updates the shared inspect query so the effect sees the change.
   const setInspectQueryForTab = useCallback((targetTab: TabId, query: string) => {
-    inspectFocusTabRef.current = targetTab;
+    setInspectRequest({ tab: targetTab, query });
     setInspectQuery(query);
   }, []);
 
@@ -846,12 +852,6 @@ export function useDiagrams(
       // whole-network view and stay there.
       lastZoomState.current = { query: '', branch: selectedContingency[0] || '' };
     }
-
-    const container = tab === 'action' ? actionSvgContainerRef.current
-      : tab === 'n' ? nSvgContainerRef.current : n1SvgContainerRef.current;
-    if (container) {
-      container.querySelectorAll('.nad-highlight').forEach(el => el.classList.remove('nad-highlight'));
-    }
   }, [activeTab, actionPZ, nPZ, n1PZ, actionDiagram, nDiagram, n1Diagram, originalViewBox, selectedContingency]);
 
   // ===== Tab Synchronization =====
@@ -880,7 +880,8 @@ export function useDiagrams(
   // Without the detached branch, switching actions inside a detached
   // popup would lose the user's zoom every time (see
   // handleActionSelect for the capture side of the same pattern).
-  useEffect(() => {
+  // Before paint, like that reset: the diagram is drawn once, as framed.
+  useLayoutEffect(() => {
     const isActionDetached = !!detachedTabsRef.current?.['action'];
     const captured = actionSyncSourceRef.current;
     if (actionDiagram && captured && (activeTab === 'action' || isActionDetached)) {
@@ -898,11 +899,10 @@ export function useDiagrams(
     handleActionSelectFn: (actionId: string | null) => void,
   ) => {
     interactionLogger.record('asset_clicked', { action_id: actionId, asset_name: assetName, tab });
-    // Route the auto-zoom to the clicked tab explicitly — the
-    // auto-zoom effect reads `inspectFocusTabRef` and falls back to
-    // `activeTab` only when no explicit target is set. Routing here
-    // is what lets the zoom happen on the correct (detached) tab
-    // even when we DO NOT switch the main window's `activeTab`.
+    // Route the auto-zoom to the clicked tab explicitly — it falls back
+    // to `activeTab` only when no tab was asked for. Routing here is what
+    // lets the zoom happen on the correct (detached) tab even when we DO
+    // NOT switch the main window's `activeTab`.
     setInspectQueryForTab(tab, assetName);
 
     // A tab that lives in a detached popup must NOT force the main
@@ -951,9 +951,6 @@ export function useDiagrams(
 
       let targetNode = nodesByEquipmentId.get(targetId);
       let targetEdge = edgesByEquipmentId.get(targetId);
-      let targetSvgId: string | undefined;
-
-      let usingFallbackIndex = false;
       let effectiveIndex = index;
 
       if (!targetNode && !targetEdge) {
@@ -979,7 +976,6 @@ export function useDiagrams(
         if (nNode || nEdge) {
           targetNode = nNode;
           targetEdge = nEdge;
-          usingFallbackIndex = true;
           effectiveIndex = nMetaIndex;
         }
       }
@@ -999,7 +995,6 @@ export function useDiagrams(
       };
 
       if (targetNode) {
-        if (!usingFallbackIndex) targetSvgId = targetNode.svgId;
         if (Number.isFinite(targetNode.x) && Number.isFinite(targetNode.y)) {
           points.push({ x: targetNode.x, y: targetNode.y });
         }
@@ -1008,7 +1003,6 @@ export function useDiagrams(
           addNodePointsBySvgId(e.node2);
         });
       } else if (targetEdge) {
-        if (!usingFallbackIndex) targetSvgId = targetEdge.svgId;
         const n1 = addNodePointsBySvgId(targetEdge.node1);
         const n2 = addNodePointsBySvgId(targetEdge.node2);
         if (n1) (effectiveIndex.edgesByNode.get(n1.svgId) || []).forEach(e => { addNodePointsBySvgId(e.node1); addNodePointsBySvgId(e.node2); });
@@ -1034,11 +1028,8 @@ export function useDiagrams(
         const band = visibleBand(rect, container.ownerDocument === document ? getDiagramOccluder() : null);
         currentPZ.setViewBox(fitBoxInBand(box, rect.width, rect.height, band, 1.8));
 
-        container.querySelectorAll('.nad-highlight').forEach(el => el.classList.remove('nad-highlight'));
-        if (targetSvgId) {
-          const el = container.querySelector(`[id="${targetSvgId}"]`);
-          if (el) el.classList.add('nad-highlight');
-        }
+        const element = (targetNode ?? targetEdge)?.equipmentId ?? null;
+        setFramed(prev => ({ ...prev, element }));
       }
     } catch (e) {
       console.error('Zoom failed:', e);
@@ -1057,6 +1048,13 @@ export function useDiagrams(
     () => computeKnownItemsSet(branches, voltageLevels, [nMetaIndex, n1MetaIndex, actionMetaIndex]),
     [branches, voltageLevels, nMetaIndex, n1MetaIndex, actionMetaIndex],
   );
+
+  // What the Inspect field reads — for a name no diagram draws (a production's,
+  // from the game's hints), the voltage level framed. An empty field inspects
+  // nothing: the contingency framed as it is picked has a halo of its own.
+  const inspectedElement = inspectQuery
+    ? framed.element ?? (knownItemsSet.has(inspectQuery) ? inspectQuery : null)
+    : null;
 
   // ===== Voltage Range Filter =====
   const staleVoltageFilter = useRef<Set<TabId>>(new Set());
@@ -1162,22 +1160,26 @@ export function useDiagrams(
     }
   }, [voltageRange, nDiagram, n1Diagram, actionDiagram, nMetaIndex, n1MetaIndex, actionMetaIndex, nominalVoltageMap, uniqueVoltages, activeTab, applyVoltageFilter]);
 
-  // Auto-zoom to selected element via viewBox
-  useEffect(() => {
-    // Resolve which tab to zoom on. A detached-tab overlay can
-    // override the default (the main-window activeTab) by setting
-    // `inspectFocusTabRef.current` just before updating the inspect
-    // query. This is how asset focus works inside a detached popup
-    // for a tab that isn't currently activeTab.
-    const focusTab = inspectFocusTabRef.current ?? activeTab;
+  // Auto-zoom to selected element via viewBox — before paint, after the view
+  // restored above: a new diagram is drawn once, on its target.
+  useLayoutEffect(() => {
+    // The tab the element was asked for on, else the main window's: this is
+    // how the focus works inside a detached popup, whose tab isn't activeTab.
+    const pending = inspectRequest !== servedRequestRef.current && inspectRequest?.query === inspectQuery ? inspectRequest : null;
+    const focusTab = pending && pending.tab !== 'overflow' && pending.tab !== 'context' ? pending.tab : activeTab;
     if (focusTab === 'overflow' || focusTab === 'context') return;
+    // Out of sight, a tab has no size to frame anything in; and while an
+    // action's diagram loads, the last one's is still there, about to be
+    // replaced along with its view. The zoom waits.
+    if (focusTab !== activeTab && !detachedTabs?.[focusTab]) return;
+    if (focusTab === 'action' && actionDiagramLoading) return;
 
     // For zoom-target purposes the contingency is summarised as its
     // first element — multi-element contingencies don't have a
     // single anchor target on the NAD anyway. Using the joined key
     // would still work but the zoom helpers expect a single id.
     const contingencyAnchor = selectedContingency[0] || '';
-    const queryChanged = inspectQuery !== lastZoomState.current.query;
+    const queryChanged = inspectQuery !== lastZoomState.current.query || (pending != null && inspectQuery !== '');
     const branchChanged = !inspectQuery && contingencyAnchor !== lastZoomState.current.branch;
 
     if (!queryChanged && !branchChanged) return;
@@ -1187,9 +1189,8 @@ export function useDiagrams(
     // Cleared inspect → reset view
     if (!targetId && queryChanged) {
       lastZoomState.current = { query: inspectQuery, branch: contingencyAnchor };
+      servedRequestRef.current = inspectRequest;
       handleManualReset(focusTab);
-      // Clear the focus override once the query has been consumed.
-      inspectFocusTabRef.current = null;
       return;
     }
 
@@ -1215,10 +1216,10 @@ export function useDiagrams(
     if (!container || !container.querySelector('svg')) return;
 
     lastZoomState.current = { query: inspectQuery, branch: contingencyAnchor };
+    servedRequestRef.current = inspectRequest;
     zoomToElement(targetId, focusTab);
-    inspectFocusTabRef.current = null;
 
-  }, [activeTab, nDiagram, n1Diagram, actionDiagram, inspectQuery, selectedContingency, handleManualReset, zoomToElement, knownItemsSet]);
+  }, [activeTab, detachedTabs, nDiagram, n1Diagram, actionDiagram, actionDiagramLoading, inspectQuery, inspectRequest, selectedContingency, handleManualReset, zoomToElement, knownItemsSet]);
 
   return useMemo(() => ({
     activeTab, setActiveTab,
@@ -1244,6 +1245,7 @@ export function useDiagrams(
     originalViewBox, setOriginalViewBox,
     inspectQuery, setInspectQuery,
     setInspectQueryForTab,
+    inspectedElement,
     nSvgContainerRef, n1SvgContainerRef, actionSvgContainerRef,
     nPZ, n1PZ, actionPZ,
     nMetaIndex, n1MetaIndex, actionMetaIndex,
@@ -1277,7 +1279,7 @@ export function useDiagrams(
     showValues, resetViewDefaults, viewResetGeneration,
     contingencyPinsShown, handleContingencyPinsToggle, handleContingencyPinsArrived,
     overflowLayoutMode, setOverflowLayoutMode, handleOverflowLayoutChange,
-    originalViewBox, inspectQuery,
+    originalViewBox, inspectQuery, inspectedElement,
     nPZ, n1PZ, actionPZ,
     nMetaIndex, n1MetaIndex, actionMetaIndex,
     nominalVoltageMap, uniqueVoltages, voltageRange,

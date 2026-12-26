@@ -20,5 +20,4 @@ Modules:
   - :mod:`overloads` — per-element current queries, overload filtering, loading rates
   - :mod:`flows` — branch and asset flow extractors
   - :mod:`deltas` — terminal-aware delta math (pure)
-  - :mod:`branch_table` — every branch, N-1 → after an action (the card's Table)
 """

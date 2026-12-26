@@ -120,7 +120,11 @@ The `/api/config` endpoint now **always reloads the network** and **resets the r
 - Cached simulation environments (`_simulation_env`) from a previous analysis
 - Leftover `_base_network`, `_last_disconnected_element`, `_dict_action`, `_analysis_context`
 
-The `RecommenderService.reset()` method clears, in order:
+The `RecommenderService.reset()` method first calls `unfreeze_study()`
+(`services/study_gc.py`): `/api/config` took the previous study out of the
+garbage collector's view once it was loaded, and what only the collector can
+free, its network included, would otherwise stay in memory. It then clears, in
+order:
 0. `_reset_model_settings()` — model selection (active model +
    `compute_overflow_graph` toggle) back to defaults (`ModelSelectionMixin`).
 1. Bumps `_prefetch_generation` (so any in-flight NAD-prefetch worker

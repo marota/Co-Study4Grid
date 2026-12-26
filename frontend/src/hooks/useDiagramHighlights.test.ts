@@ -5,10 +5,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useDiagramHighlights } from './useDiagramHighlights';
 import type { AnalysisResult, DiagramData, MetadataIndex } from '../types';
 import type { DiagramsState } from './useDiagrams';
+import { buildMetadataIndex } from '../utils/svg/metadataIndex';
 
 vi.mock('../utils/svgUtils', () => ({
     applyContingencyHighlight: vi.fn(),
@@ -369,5 +370,68 @@ describe('useDiagramHighlights — active power vs loading rate', () => {
         const nominalVoltageMap = { VL400: 400, VL225: 225 };
         const { result } = render(makeDiagramsState({ uniqueVoltages: [225, 400], nominalVoltageMap }));
         expect(result.current.branchLabels.nominalVoltages).toEqual(nominalVoltageMap);
+    });
+});
+
+describe("useDiagramHighlights — the inspected element's outline", () => {
+    const META = buildMetadataIndex({
+        nodes: [{ equipmentId: 'VLA', svgId: '0', x: 0, y: 0 }, { equipmentId: 'VLB', svgId: '1', x: 9, y: 0 }],
+        edges: ['LINE_X', 'LINE_Y'].map((equipmentId, i) => ({ equipmentId, svgId: `1${i}`, node1: '0', node2: '1' })),
+    });
+    const container = () => {
+        const div = document.createElement('div');
+        div.innerHTML = '<svg><g id="10"><path d="M0 0H9"/></g><g id="11"><path d="M0 5H9"/></g></svg>';
+        return { current: div };
+    };
+    const study = makeDiagramsState({
+        activeTab: 'n', nMetaIndex: META, n1MetaIndex: META, actionMetaIndex: META,
+        nSvgContainerRef: container(), n1SvgContainerRef: container(), actionSvgContainerRef: container(), inspectedElement: null,
+    });
+    const setup = (overrides: Partial<DiagramsState>, detachedTabs: Record<string, unknown> = {}) => {
+        const diagrams = {
+            ...study, nSvgContainerRef: container(), n1SvgContainerRef: container(), actionSvgContainerRef: container(), ...overrides,
+        };
+        const args = { result: null, selectedContingency: [], selectedOverloads: new Set<string>(), monitoringFactor: 0.95, detachedTabs };
+        const { rerender } = renderHook(({ d }: { d: DiagramsState }) => useDiagramHighlights({ ...args, diagrams: d }), { initialProps: { d: diagrams } });
+        const outlined = () => Object.fromEntries((['n', 'n1', 'action'] as const).map(t => {
+            const parts = diagrams[`${t}SvgContainerRef`].current!.querySelectorAll('.nad-inspected');
+            return [t, parts.length === 2 ? parts[0].querySelector('path')!.getAttribute('d') : parts.length];
+        }));
+        let shown = diagrams;
+        return { outlined, show: (next: Partial<DiagramsState>) => { shown = { ...shown, ...next }; rerender({ d: shown }); } };
+    };
+
+    beforeEach(() => { vi.clearAllMocks(); });
+
+    it('follows the element on the tab on view and in each window, without colouring the diagrams again', () => {
+        const { outlined, show } = setup({}, { contingency: {} });
+        expect(outlined()).toEqual({ n: 0, n1: 0, action: 0 });
+        const passes = vi.mocked(applyDeltaVisuals).mock.calls.length;
+        show({ inspectedElement: 'LINE_X' });
+        expect(outlined()).toEqual({ n: 'M0 0H9', n1: 'M0 0H9', action: 0 });
+        show({ inspectedElement: 'LINE_Y' });
+        expect(outlined()).toEqual({ n: 'M0 5H9', n1: 'M0 5H9', action: 0 });
+        show({ inspectedElement: null });
+        expect(outlined()).toEqual({ n: 0, n1: 0, action: 0 });
+        expect(applyDeltaVisuals).toHaveBeenCalledTimes(passes);
+    });
+
+    it('is on the element in the state opened next, and gone there too once nothing is inspected', async () => {
+        const { outlined, show } = setup({ inspectedElement: 'LINE_X' });
+        show({ activeTab: 'contingency' });
+        await waitFor(() => expect(outlined()).toEqual({ n: 'M0 0H9', n1: 'M0 0H9', action: 0 }));
+        show({ inspectedElement: null });
+        // Out of sight, N keeps its own until it is opened.
+        expect(outlined()).toEqual({ n: 'M0 0H9', n1: 0, action: 0 });
+        show({ activeTab: 'n' });
+        await waitFor(() => expect(outlined()).toEqual({ n: 0, n1: 0, action: 0 }));
+    });
+
+    it('is drawn again on a new diagram of the state', () => {
+        const { outlined, show } = setup({ inspectedElement: 'LINE_X' });
+        const fresh = container();
+        show({ nSvgContainerRef: fresh, nDiagram: { svg: '<svg></svg>' } as unknown as DiagramData });
+        expect(fresh.current.querySelectorAll('.nad-inspected')).toHaveLength(2);
+        expect(outlined().n).toBe('M0 0H9');
     });
 });

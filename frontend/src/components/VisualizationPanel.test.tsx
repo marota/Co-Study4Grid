@@ -721,7 +721,7 @@ describe('VisualizationPanel', () => {
             message: 'Done',
             dc_fallback: false,
         };
-        render(<VisualizationPanel {...createDefaultProps({ result, activeTab: 'overflow' })} />);
+        render(<VisualizationPanel {...createDefaultProps({ result, activeTab: 'overflow', overflowLayoutMode: 'hierarchical' })} />);
 
         // Overflow tab button should be visible
         expect(screen.getByText('Overflow Analysis & Actions')).toBeInTheDocument();
@@ -756,7 +756,7 @@ describe('VisualizationPanel', () => {
             message: 'Done',
             dc_fallback: false,
         };
-        const { rerender } = render(<VisualizationPanel {...createDefaultProps({ result: result1, activeTab: 'overflow' })} />);
+        const { rerender } = render(<VisualizationPanel {...createDefaultProps({ result: result1, activeTab: 'overflow', overflowLayoutMode: 'hierarchical' })} />);
         expect(screen.getByText('Overflow Analysis & Actions')).toBeInTheDocument();
 
         // Simulate what happens after handleDisplayPrioritizedActions with the fix:
@@ -765,7 +765,7 @@ describe('VisualizationPanel', () => {
             ...result1,
             actions: { act_1: { description_unitaire: 'New', rho_before: [1.0], rho_after: [0.8], max_rho: 0.8, max_rho_line: 'L1', is_rho_reduction: true } },
         };
-        rerender(<VisualizationPanel {...createDefaultProps({ result: result2, activeTab: 'overflow' })} />);
+        rerender(<VisualizationPanel {...createDefaultProps({ result: result2, activeTab: 'overflow', overflowLayoutMode: 'hierarchical' })} />);
 
         // Overflow tab should still be visible
         expect(screen.getByText('Overflow Analysis & Actions')).toBeInTheDocument();
@@ -782,7 +782,7 @@ describe('VisualizationPanel', () => {
             message: 'Done',
             dc_fallback: false,
         };
-        const { rerender } = render(<VisualizationPanel {...createDefaultProps({ result: result1, activeTab: 'overflow' })} />);
+        const { rerender } = render(<VisualizationPanel {...createDefaultProps({ result: result1, activeTab: 'overflow', overflowLayoutMode: 'hierarchical' })} />);
         expect(screen.getByText('Overflow Analysis & Actions')).toBeInTheDocument();
         expect(document.querySelector('iframe[title="Overflow Graph"]')).toBeInTheDocument();
 
@@ -795,7 +795,7 @@ describe('VisualizationPanel', () => {
             message: 'Done',
             dc_fallback: false,
         };
-        rerender(<VisualizationPanel {...createDefaultProps({ result: resultNoPdf, activeTab: 'overflow' })} />);
+        rerender(<VisualizationPanel {...createDefaultProps({ result: resultNoPdf, activeTab: 'overflow', overflowLayoutMode: 'hierarchical' })} />);
 
         // Tab is always visible, but iframe is gone
         expect(screen.getByText('Overflow Analysis & Actions')).toBeInTheDocument();
@@ -1367,21 +1367,17 @@ describe('VisualizationPanel', () => {
 
     describe('Overflow Analysis tab — Hierarchical / Geo toggle', () => {
         const N1: DiagramData = { svg: '<svg></svg>', metadata: null };
+        const overflowResult = {
+            pdf_url: '/results/pdf/overflow_hierarchi.html',
+            pdf_path: '/tmp/Overflow_Graph/overflow_hierarchi.html',
+            actions: {},
+            action_scores: null,
+            lines_overloaded: [],
+            message: '',
+            dc_fallback: false,
+        } as AnalysisResult;
         const propsWithOverflow = (overrides: Record<string, unknown> = {}) =>
-            createDefaultProps({
-                activeTab: 'overflow',
-                n1Diagram: N1,
-                result: {
-                    pdf_url: '/results/pdf/overflow_hierarchi.html',
-                    pdf_path: '/tmp/Overflow_Graph/overflow_hierarchi.html',
-                    actions: {},
-                    action_scores: null,
-                    lines_overloaded: [],
-                    message: '',
-                    dc_fallback: false,
-                } as AnalysisResult,
-                ...overrides,
-            });
+            createDefaultProps({ activeTab: 'overflow', n1Diagram: N1, result: overflowResult, ...overrides });
 
         it('renders the segmented pill when pdf_url is set and handler provided', () => {
             render(<VisualizationPanel {...propsWithOverflow({
@@ -1453,6 +1449,28 @@ describe('VisualizationPanel', () => {
             })} />);
             expect(screen.getByTestId('overflow-geo-view')).toHaveStyle({ display: 'block' });
             expect(screen.getByTitle('Overflow Graph')).toHaveStyle({ display: 'none' });
+        });
+
+        it('asks the server for the hierarchical graph when its view is first opened, not before', () => {
+            const graph = () => document.querySelector('iframe[title="Overflow Graph"]');
+            const panel = (overflowLayoutMode: 'geo' | 'hierarchical', file: string) => (
+                <VisualizationPanel {...propsWithOverflow({
+                    overflowLayoutMode, onOverflowLayoutChange: vi.fn(), result: { ...overflowResult, pdf_url: `/results/pdf/${file}` },
+                })} />
+            );
+            const { rerender } = render(panel('geo', 'first.html'));
+            expect(graph()).toBeNull();
+            rerender(panel('hierarchical', 'first.html'));
+            const opened = graph();
+            expect(opened).toHaveAttribute('src', expect.stringContaining('first.html') as unknown as string);
+            // Back to Geo: the same iframe, hidden, so the view holds its state.
+            rerender(panel('geo', 'first.html'));
+            expect(graph()).toBe(opened);
+            // Another analysis: its graph waits for the view to be opened again.
+            rerender(panel('geo', 'second.html'));
+            expect(graph()).toBeNull();
+            rerender(panel('hierarchical', 'second.html'));
+            expect(graph()).toHaveAttribute('src', expect.stringContaining('second.html') as unknown as string);
         });
 
         it('puts the Values switch under Geo | Hierarchical, in Geo: the graph\'s line values', () => {

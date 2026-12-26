@@ -210,16 +210,6 @@ This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface t
 
 /* ===== Highlight styles ===== */
 
-.nad-highlight {
-    stroke: var(--color-danger) !important;
-    stroke-width: 4px !important;
-    opacity: 1;
-}
-
-circle.nad-highlight {
-    fill: var(--color-danger) !important;
-}
-
 /* ===== Overflow Analysis tab — Geo view (OverflowGeoView) =====
    The overflow graph drawn over the dimmed N-1 NAD
    (utils/svg/overflowGeoRender.ts). Strokes keep their screen width
@@ -279,6 +269,17 @@ circle.nad-highlight {
     pointer-events: none;
 }
 .nad-overflow-geo-layer .is-dimmed { opacity: 0.12; }
+/* A line of a null-flow path: a click highlights its reconnection loop
+   (useOverflowGeoGraph), on a wider transparent stroke over the line. Out of
+   the picture (dimmed), it is inert, as a node is. */
+.nad-overflow-geo-layer .nad-overflow-edge__hit {
+    stroke: transparent;
+    pointer-events: visibleStroke;
+    cursor: pointer;
+}
+.nad-overflow-geo-layer .is-dimmed .nad-overflow-edge__hit {
+    pointer-events: none;
+}
 
 /* Highlight overloaded lines in the constraint's brick orange (clone-based halo) */
 .nad-overloaded {
@@ -382,6 +383,24 @@ circle.nad-highlight {
    var overrides their base `stroke-width`. It defaults thin if JS hasn't set
    the var yet. `non-scaling-stroke` is re-asserted here as a guard against a
    pypowsybl build flipping equipment paths back to `vector-effect: none`. */
+@property --nad-halo-w {
+    syntax: '*';
+    inherits: false;
+}
+/* The width is written on the container, above the whole diagram. A custom
+   property goes down to every element by default, so each change restyled the
+   ~100k of a large grid (120 ms on the European one, at the end of a zoom, on
+   Unzoom and on Inspect) for the few halos that read it. It is registered as
+   not inherited, and handed down to those alone: root, halo layers
+   (utils/svg/highlights.ts, utils/svg/actionPinRender.ts), halos. A new layer
+   of halos must join this list, or its halos keep the default width. */
+.svg-container > svg,
+#nad-background-layer,
+.nad-overview-highlight-layer,
+.nad-highlight-clone,
+.nad-highlight-clone :is(g, path, line, polyline, rect, polygon, circle) {
+    --nad-halo-w: inherit;
+}
 .nad-overloaded path, .nad-overloaded line, .nad-overloaded polyline, .nad-overloaded rect, .nad-overloaded polygon,
 .nad-action-target path, .nad-action-target line, .nad-action-target polyline, .nad-action-target rect, .nad-action-target polygon,
 .nad-contingency-highlight path, .nad-contingency-highlight line, .nad-contingency-highlight polyline, .nad-contingency-highlight rect, .nad-contingency-highlight polygon {
@@ -396,6 +415,38 @@ circle.nad-highlight {
    halo instead of one hiding the other. */
 .nad-contingency-highlight path, .nad-contingency-highlight line, .nad-contingency-highlight polyline, .nad-contingency-highlight rect, .nad-contingency-highlight polygon {
     stroke-width: calc(var(--nad-halo-w, 24px) * 1.7) !important;
+}
+
+/* The element the operator inspects (`applyInspectedOutline`): a blue stroke,
+   then one of the diagram's background inside it, both under the element,
+   which keeps its own colour. Narrower than the halos above and drawn over
+   them, so that an overload or the contingency still shows around it. Not
+   `.nad-highlight`: pypowsybl's stylesheet, inside the SVG, has a rule of
+   that name (opacity 0.2). */
+.nad-inspected :is(path, line, polyline, rect, polygon, circle) {
+    stroke: var(--color-brand) !important;
+    stroke-width: calc(var(--nad-halo-w, 24px) * 0.75) !important;
+    stroke-opacity: 1 !important;
+    stroke-dasharray: none !important;
+    fill: none !important;
+    stroke-linecap: round !important;
+    stroke-linejoin: round !important;
+    vector-effect: non-scaling-stroke !important;
+}
+.nad-inspected--core :is(path, line, polyline, rect, polygon, circle) {
+    stroke: var(--color-diagram-surface) !important;
+    stroke-width: calc(var(--nad-halo-w, 24px) * 0.42) !important;
+}
+/* A voltage level's disk, a transformer's windings: a ring, clear of the lines
+   and the labels that crowd there. */
+.nad-inspected circle {
+    stroke-width: 40px !important;
+}
+.nad-inspected--core circle {
+    stroke-width: 28px !important;
+}
+.nad-inspected :is(text, foreignObject) {
+    display: none !important;
 }
 
 /* For nodes (circles and rects), add a screen-space stroke to create a glowing
@@ -1085,33 +1136,152 @@ input[data-testid="sidebar-filter-threshold-input"]::-webkit-outer-spin-button {
     color: var(--color-brand-strong);
     border-color: var(--color-brand);
 }
+/* The states of the state window, in its title bar: the one on view reads as
+   its tab does — bold, raised, over the tab's accent (inline). */
+.state-table__states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+}
+.state-table__state {
+    padding: 3px 10px 2px;
+    font: inherit;
+    font-size: var(--text-sm);
+    color: var(--color-text-secondary);
+    background: none;
+    border: 1px solid var(--color-border);
+    border-bottom-width: 3px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.state-table__state:hover:enabled {
+    color: var(--color-brand-strong);
+}
+.state-table__state:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 1px;
+}
+.state-table__state:disabled {
+    color: var(--color-text-tertiary);
+    font-style: italic;
+    cursor: default;
+}
+.state-table__state[aria-pressed='true'] {
+    font-weight: 700;
+    color: var(--color-text-primary);
+    background: var(--color-surface);
+}
+/* The state window's views (Flows, Injections, Consigned lines): tabs under
+   its title bar, the one shown underlined in the brand colour. */
+.state-table__views {
+    display: flex;
+    gap: 4px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--color-border-subtle);
+}
+.state-table__view {
+    padding: 5px 10px 4px;
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+}
+.state-table__view:hover {
+    color: var(--color-brand-strong);
+}
+.state-table__view:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: -3px;
+}
+.state-table__view[aria-selected='true'] {
+    font-weight: 700;
+    color: var(--color-brand-strong);
+    border-bottom-color: var(--color-brand);
+}
+/* The tables' toolbar: a segmented control, its small buttons. */
+.data-table__choice {
+    display: inline-flex;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+}
+.data-table__choice button {
+    padding: 3px 10px;
+    font: inherit;
+    font-size: var(--text-xs);
+    color: var(--color-text-secondary);
+    background: var(--color-surface);
+    border: none;
+    cursor: pointer;
+}
+.data-table__choice button + button {
+    border-left: 1px solid var(--color-border);
+}
+.data-table__choice button[aria-pressed='true'] {
+    font-weight: 600;
+    color: var(--color-text-on-brand);
+    background: var(--color-brand);
+}
+/* Inside the button: the control clips what is drawn around it. */
+.data-table__choice button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+.data-table__button {
+    padding: 3px 10px;
+    font: inherit;
+    font-size: var(--text-xs);
+    color: var(--color-text-primary);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+.data-table__button:disabled {
+    color: var(--color-text-tertiary);
+    cursor: default;
+}
+/* A generation type's colour, before its name — the Context map's. */
+.data-table__swatch {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+}
 /* How many rows the table shows: prominent, in the brand colour once the
    filters keep some only. */
-.branch-table__count {
+.data-table__count {
     font-size: var(--text-sm);
     color: var(--color-text-secondary);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
-.branch-table__count strong {
+.data-table__count strong {
     font-size: var(--text-md);
     color: var(--color-text-primary);
 }
-.branch-table__count.is-filtered {
+.data-table__count.is-filtered {
     padding: 1px 8px;
     border-radius: 999px;
     background: var(--color-brand-soft);
     color: var(--color-brand-strong);
 }
-.branch-table__count.is-filtered strong {
+.data-table__count.is-filtered strong {
     color: var(--color-brand-strong);
 }
-/* A row zooms the action's diagram on its branch; the one shown stays marked. */
-.branch-table__row {
+/* A row shows its element on the tab's diagram; the last one stays marked. */
+.data-table__row {
     cursor: pointer;
 }
 /* The Type column's tag — lines plain, the other kinds outlined. */
-.branch-table__kind {
+.data-table__kind {
     display: inline-block;
     padding: 0 5px;
     font-size: 10px;
@@ -1122,51 +1292,56 @@ input[data-testid="sidebar-filter-threshold-input"]::-webkit-outer-spin-button {
     border: 1px solid var(--color-border);
     white-space: nowrap;
 }
-.branch-table__kind.is-line {
+.data-table__kind.is-line {
     border-color: transparent;
     font-weight: 400;
     color: var(--color-text-tertiary);
 }
-.branch-table__kind.is-hvdc,
-.branch-table__kind.is-dangling,
-.branch-table__kind.is-tie_line {
+.data-table__kind.is-hvdc,
+.data-table__kind.is-dangling,
+.data-table__kind.is-tie_line {
     color: var(--color-info-text);
     border-color: var(--color-info-border);
     background: var(--color-info-soft);
 }
-.branch-table__kind.is-pst,
-.branch-table__kind.is-transformer3 {
+.data-table__kind.is-pst,
+.data-table__kind.is-transformer3 {
     color: var(--color-accent-text);
     border-color: var(--color-accent-border);
 }
 
 /* The table's rows: single-line, of a fixed height — the body draws only
-   the rows in sight. */
-.branch-table thead {
+   the rows in sight. Its borders are its cells' own: collapsed ones stay
+   behind when the header sticks, and the rows show through the gaps. */
+.action-table.data-table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.data-table thead {
     position: sticky;
     top: 0;
     z-index: 2;
 }
-.action-table.branch-table th,
-.action-table.branch-table td {
+.action-table.data-table th,
+.action-table.data-table td {
     padding: 0 6px;
     overflow-wrap: normal;
     word-break: normal;
 }
-.action-table.branch-table th {
+.action-table.data-table th {
     padding: 5px 6px;
     font-size: var(--text-xs);
 }
-.action-table.branch-table th.branch-table__group {
+.action-table.data-table th.data-table__group {
     text-align: center;
     color: var(--color-text-secondary);
     border-left: 1px solid var(--color-border-subtle);
 }
-.action-table.branch-table .branch-table__filters th {
+.action-table.data-table .data-table__filters th {
     padding: 3px 3px 5px;
     background: var(--color-surface-raised);
 }
-.branch-table__sort {
+.data-table__sort {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -1179,7 +1354,7 @@ input[data-testid="sidebar-filter-threshold-input"]::-webkit-outer-spin-button {
     cursor: pointer;
     white-space: nowrap;
 }
-.branch-table__filter {
+.data-table__filter {
     width: 100%;
     height: 24px;
     box-sizing: border-box;
@@ -1192,18 +1367,18 @@ input[data-testid="sidebar-filter-threshold-input"]::-webkit-outer-spin-button {
     background: var(--color-surface);
     color: var(--color-text-primary);
 }
-.branch-table__filter.is-number {
+.data-table__filter.is-number {
     text-align: right;
 }
-.branch-table__filter:not(:placeholder-shown) {
+.data-table__filter:not(:placeholder-shown) {
     border-color: var(--color-brand);
     background: var(--color-brand-soft);
 }
-.branch-table__filter:focus-visible {
+.data-table__filter:focus-visible {
     outline: none;
     border-color: var(--color-brand);
 }
-.branch-table__name {
+.data-table__name {
     min-width: 0;
     padding: 0;
     background: none;
@@ -1217,17 +1392,17 @@ input[data-testid="sidebar-filter-threshold-input"]::-webkit-outer-spin-button {
     white-space: nowrap;
     cursor: pointer;
 }
-.branch-table__name:hover:not(:disabled),
-.branch-table__name:focus-visible {
+.data-table__name:hover:not(:disabled),
+.data-table__name:focus-visible {
     color: var(--color-brand-strong);
     text-decoration: underline;
 }
-.branch-table__name:disabled {
+.data-table__name:disabled {
     cursor: default;
 }
 /* A substation's name: a link to its single-line diagram (dotted underline
    under the pointer, as the card's names). */
-.branch-table__vl {
+.data-table__vl {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1241,8 +1416,8 @@ input[data-testid="sidebar-filter-threshold-input"]::-webkit-outer-spin-button {
     text-align: left;
     cursor: pointer;
 }
-.branch-table__vl:hover,
-.branch-table__vl:focus-visible {
+.data-table__vl:hover,
+.data-table__vl:focus-visible {
     color: var(--color-brand-strong);
     text-decoration: underline dotted;
     text-underline-offset: 2px;
@@ -1365,7 +1540,7 @@ input[data-testid="sidebar-filter-threshold-input"]::-webkit-outer-spin-button {
 /* A change's magnitude as a data bar, tinted by its sign — the Impacts
    orange for a rise, its blue for a drop — in the cell's left part, clear
    of the figure on the right. */
-.branch-table__bar {
+.data-table__bar {
     position: absolute;
     left: 0;
     top: 4px;
@@ -1374,10 +1549,10 @@ input[data-testid="sidebar-filter-threshold-input"]::-webkit-outer-spin-button {
     border-radius: 0 2px 2px 0;
     pointer-events: none;
 }
-.branch-table__bar.is-rise {
+.data-table__bar.is-rise {
     background: var(--signal-delta-positive);
 }
-.branch-table__bar.is-drop {
+.data-table__bar.is-drop {
     background: var(--signal-delta-negative);
 }
 

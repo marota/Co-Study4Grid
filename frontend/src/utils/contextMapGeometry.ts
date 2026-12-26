@@ -19,7 +19,9 @@
 
 import type {
     ContextFiliere, ContextMapData, ContextMapHighlight, ContextMapNuclearPlant, ContextMapNuclearUnit, ContextMapSites,
+    ViewBox,
 } from '../types';
+import type { Band } from './diagramOcclusion';
 
 /** Side of the drawing, in render units: fonts stay well above 1 unit. */
 export const RENDER_SIZE = 1000;
@@ -209,8 +211,11 @@ export const pieSlices = <K extends string>(
     });
 };
 
+/** An element placed on the map: a highlight, the one a table row asks for. */
+type Placed = Pick<ContextMapHighlight, 'element'>;
+
 /** Render-unit points of a highlight: its voltage levels, else its zones. */
-export const highlightPoints = (h: ContextMapHighlight, k: number): Point[] => {
+export const highlightPoints = (h: Placed, k: number): Point[] => {
     const pts = h.element.points ?? h.element.zone_points.filter((p): p is [number, number] => !!p);
     return pts.map(([x, y]) => [x * k, y * k] as Point);
 };
@@ -220,7 +225,7 @@ export const highlightPoints = (h: ContextMapHighlight, k: number): Point[] => {
  * view zooms to, and what the attention ring circles at national scale
  * (a 30 km line is a few pixels wide on the France frame).
  */
-export const highlightBox = (data: ContextMapData, highlights: readonly ContextMapHighlight[]) => {
+export const highlightBox = (data: ContextMapData, highlights: readonly Placed[]) => {
     const k = renderScale(data.bounds);
     const pts = highlights.flatMap(h => highlightPoints(h, k));
     if (pts.length === 0) return null;
@@ -229,6 +234,30 @@ export const highlightBox = (data: ContextMapData, highlights: readonly ContextM
     const x = Math.min(...xs);
     const y = Math.min(...ys);
     return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+};
+
+/**
+ * The view that frames `box` (render units) `pad` times larger, at least
+ * `minShare` of the whole map (`base`) wide, in the `band` of the tab that
+ * stays in sight. It keeps the map's own aspect ratio, as every view of it:
+ * the symbols are sized on its width.
+ */
+export const frameView = (
+    box: { x: number; y: number; w: number; h: number }, base: ViewBox,
+    tab: { width: number; height: number }, band: Band, minShare: number, pad: number,
+): ViewBox => {
+    const aspect = base.w / base.h;
+    // What a table window leaves in sight of the tab (NaN while it has no size).
+    const share = Math.min(band.w / tab.width, band.h / tab.height) || 1;
+    const w = (Math.max(box.w, box.h * aspect, base.w * minShare) * pad) / share;
+    const h = w / aspect;
+    const scale = Math.min(tab.width / w, tab.height / h) || 1;
+    return {
+        x: box.x + box.w / 2 - w / 2 - (band.x + band.w / 2 - tab.width / 2) / scale,
+        y: box.y + box.h / 2 - h / 2 - (band.y + band.h / 2 - tab.height / 2) / scale,
+        w,
+        h,
+    };
 };
 
 /** A line pulled apart from the ones drawn over it. */
@@ -348,6 +377,12 @@ export const pastelColor = (hex: string, share: number): string => {
 
 /** How far a type's colour is lightened for the outline of its sites: a pastel, not the pies' own colour. */
 export const SITE_RING_TINT = 0.4;
+
+/** The generation types, as the map's legend and the Injections table name them. */
+export const FILIERE_LABELS: Record<ContextFiliere, string> = {
+    nuclear: 'Nuclear', gas: 'Gas', coal: 'Coal', oil: 'Oil', hydro: 'Hydro', wind: 'Wind',
+    solar: 'Solar', biomass: 'Bioenergy', storage: 'Storage (pumping)', other: 'Other',
+};
 
 /** "12 345 MW" with a thin no-break space (Carte-Front `milliers`). */
 export const formatMw = (mw: number): string =>

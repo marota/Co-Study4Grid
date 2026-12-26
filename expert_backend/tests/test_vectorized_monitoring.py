@@ -23,7 +23,7 @@ class TestVectorizedMonitoringLogic:
                 'element_id': line_names,
                 'type': ['CURRENT'] * len(line_names),
                 'acceptable_duration': [-1] * len(line_names),
-            })
+            }).set_index(['element_id', 'type', 'acceptable_duration'])
         else:
             limits_df = pd.DataFrame()
         network.get_operational_limits.return_value = limits_df
@@ -144,7 +144,7 @@ class TestVectorizedMonitoringLogic:
             'element_id': ["LIMIT_SET"],
             'type': ['CURRENT'],
             'acceptable_duration': [-1],
-        })
+        }).set_index(['element_id', 'type', 'acceptable_duration'])
 
         with patch.object(config, 'MONITORING_FACTOR_THERMAL_LIMITS', 0.95):
             # Extract monitored info

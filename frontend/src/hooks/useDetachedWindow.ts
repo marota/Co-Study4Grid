@@ -12,6 +12,7 @@ import { notifyError } from '../utils/notifications';
 import { popupFeatures, type ScreenArea } from '../utils/screens';
 
 const POPUP_SIZE = { width: 1400, height: 760 };
+const windowTitle = (title: string): string => `Co-Study4Grid — ${title}`;
 
 export interface DetachedWindow {
     /** The popup's mount node while detached, else null — hand it to a
@@ -39,17 +40,20 @@ export interface DetachedWindow {
 export function useDetachedWindow({ name, title, onClosedByUser }: {
     /** The window's name: a second `detach` focuses the same window. */
     name: string;
+    /** Its title, kept up to date while it is open. */
     title: string;
     onClosedByUser?: () => void;
 }): DetachedWindow {
     const [entry, setEntry] = useState<DetachedTabEntry | null>(null);
     const entryRef = useRef<DetachedTabEntry | null>(null);
     const onClosedRef = useRef(onClosedByUser);
+    const titleRef = useRef(title);
     // Closed only once the content has moved back (see useDetachedTabs).
     const pendingCloseRef = useRef<Window | null>(null);
     useLayoutEffect(() => {
         entryRef.current = entry;
         onClosedRef.current = onClosedByUser;
+        titleRef.current = title;
     });
 
     const gone = useCallback((popup: Window) => {
@@ -75,8 +79,9 @@ export function useDetachedWindow({ name, title, onClosedByUser }: {
             return false;
         }
         popup.document.open();
-        popup.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Co-Study4Grid — ${title}</title></head><body></body></html>`);
+        popup.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body></body></html>');
         popup.document.close();
+        popup.document.title = windowTitle(titleRef.current);
         cloneStylesIntoPopup(popup.document);
         mirrorTheme(popup.document);
         const next: DetachedTabEntry = { window: popup, mountNode: buildMountNode(popup.document) };
@@ -85,7 +90,7 @@ export function useDetachedWindow({ name, title, onClosedByUser }: {
         entryRef.current = next;
         setEntry(next);
         return true;
-    }, [name, title, gone]);
+    }, [name, gone]);
 
     const place = useCallback((area: ScreenArea) => {
         const open = entryRef.current;
@@ -127,6 +132,11 @@ export function useDetachedWindow({ name, title, onClosedByUser }: {
             window.clearInterval(poll);
         };
     }, [entry, gone]);
+
+    useEffect(() => {
+        const open = entryRef.current;
+        if (open && !open.window.closed) open.window.document.title = windowTitle(title);
+    }, [title]);
 
     // The app going away takes its popup with it.
     useEffect(() => () => {

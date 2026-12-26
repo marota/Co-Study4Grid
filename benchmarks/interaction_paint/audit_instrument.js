@@ -28,7 +28,7 @@
   const activeSvgState = () => {
     // Resolved once per measurement window: a document-wide attribute
     // selector per frame cost ~5 ms on the 250k-node page and skewed fast frames.
-    const c = P.container && P.container.isConnected ? P.container : (P.container = document.querySelector('.svg-container:not([style*="display: none"])'));
+    const c = P.container && P.container.isConnected ? P.container : (P.container = Array.from(document.querySelectorAll('.svg-container')).find((e) => e.checkVisibility({ visibilityProperty: true })));
     if (!c) return null;
     // Walk the container's few direct children: a ':scope > x' selector still
     // matches against every descendant (~10 ms/frame on the 99k-node NAD).

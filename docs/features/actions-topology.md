@@ -38,7 +38,9 @@ Le backend `pypowsybl` fait le pont entre ces représentations et le simulateur 
 *   **Application Physique** :
     *   Si l'action contient des `switches`, elle appelle `net.update_switches`.
     *   Si elle contient un `set_bus`, elle traduit cela en appels `net.update_lines(connected1=...)`, etc., pour refléter l'état de connexion souhaité.
+    *   Un ouvrage à ouvrir ou à refermer aux deux bouts l'est avec les organes qu'il a : pypowsybl ne manœuvre que les disjoncteurs non fictifs et ne dit rien quand un bout n'en a pas (piquage, poste étranger, interrupteur). La bibliothèque manœuvre alors les organes voisins (`pypowsybl_backend/branch_switching.py`), et le schéma N-1 suit la même règle.
     *   Une fois la topologie modifiée sur une variante temporaire du réseau, le `load_flow` est exécuté.
+    *   Fermer un couplage peut mettre les deux bouts d'un déphaseur sur le même nœud. Le `load_flow` l'écarte alors du calcul, alors qu'il est court-circuité et porte un courant de boucle. La bibliothèque calcule ce courant (`pypowsybl_backend/loop_flows.py`), pour l'action comme pour les schémas N et N-1.
 
 ## 5. Exemples Concrets de Transformations
 

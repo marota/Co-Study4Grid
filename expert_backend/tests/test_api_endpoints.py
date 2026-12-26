@@ -15,12 +15,17 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture
 def mock_services():
-    """Patch both singleton services before importing the app."""
+    """Patch both singleton services before importing the app.
+
+    ``freeze_study`` too: only the real service's ``reset()`` undoes it.
+    """
     with patch(
         "expert_backend.main.network_service"
     ) as mock_ns, patch(
         "expert_backend.main.recommender_service"
-    ) as mock_rs:
+    ) as mock_rs, patch(
+        "expert_backend.main.freeze_study"
+    ):
         yield mock_ns, mock_rs
 
 
@@ -307,30 +312,6 @@ class TestGetN1Diagram:
     def test_missing_element(self, client, mock_services):
         response = client.post("/api/contingency-diagram", json={})
         assert response.status_code == 422
-
-
-class TestGetActionBranchTable:
-    def test_returns_the_table(self, client, mock_services):
-        _, mock_rs = mock_services
-        mock_rs.get_action_branch_table.return_value = {
-            "action_id": "act_1", "contingency": ["L_CONT"], "zone_mesh": "country",
-            "countries": {"FR": "France"}, "lf_converged": True, "lf_status": "CONVERGED",
-            "non_convergence": None,
-            "rows": [{"id": "L1", "p_before": 10.0, "p_after": 12.0, "p_delta": 2.0}],
-        }
-        response = client.post("/api/action-branch-table", json={"action_id": "act_1"})
-        assert response.status_code == 200
-        assert response.json()["rows"][0]["p_delta"] == 2.0
-        mock_rs.get_action_branch_table.assert_called_once_with("act_1")
-
-    def test_no_simulated_state_is_tagged_for_the_client(self, client, mock_services):
-        from expert_backend.services.diagram_mixin import ActionResultUnavailableError
-
-        _, mock_rs = mock_services
-        mock_rs.get_action_branch_table.side_effect = ActionResultUnavailableError("no obs")
-        response = client.post("/api/action-branch-table", json={"action_id": "act_1"})
-        assert response.status_code == 400
-        assert response.json()["code"] == "ACTION_RESULT_UNAVAILABLE"
 
 
 # ------------------------------------------------------------------
@@ -723,7 +704,8 @@ class TestRunAnalysisStep2:
     def test_streaming_response_success(self, client, mock_services):
         _, mock_rs = mock_services
 
-        def fake_analysis_step2(selected_overloads, all_overloads=None, monitor_deselected=False, additional_lines_to_cut=None):
+        def fake_analysis_step2(selected_overloads, all_overloads=None, monitor_deselected=False, additional_lines_to_cut=None,
+                stream_actions=False):
             yield {"type": "pdf", "pdf_path": "/tmp/graph.pdf"}
             yield {
                 "type": "result",
@@ -766,6 +748,7 @@ class TestRunAnalysisStep2:
             all_overloads=["LINE_1", "LINE_2"],
             monitor_deselected=True,
             additional_lines_to_cut=[],
+            stream_actions=False,
         )
 
     def test_additional_lines_to_cut_forwarded(self, client, mock_services):
@@ -776,7 +759,8 @@ class TestRunAnalysisStep2:
         add the field to the Pydantic model)."""
         _, mock_rs = mock_services
 
-        def fake_step2(selected_overloads, all_overloads=None, monitor_deselected=False, additional_lines_to_cut=None):
+        def fake_step2(selected_overloads, all_overloads=None, monitor_deselected=False, additional_lines_to_cut=None,
+                stream_actions=False):
             yield {"type": "result", "actions": {}, "action_scores": {}, "lines_overloaded": []}
 
         mock_rs.run_analysis_step2.side_effect = fake_step2
@@ -797,6 +781,7 @@ class TestRunAnalysisStep2:
             all_overloads=["LINE_1"],
             monitor_deselected=False,
             additional_lines_to_cut=["EXTRA_A", "EXTRA_B"],
+            stream_actions=False,
         )
 
     def test_error_in_streaming(self, client, mock_services):
@@ -1157,7 +1142,8 @@ class TestRunAnalysisLinesWeCareAbout:
     def test_step2_includes_lines_we_care_about(self, client, mock_services):
         _, mock_rs = mock_services
 
-        def fake_step2(selected_overloads, all_overloads=None, monitor_deselected=False, additional_lines_to_cut=None):
+        def fake_step2(selected_overloads, all_overloads=None, monitor_deselected=False, additional_lines_to_cut=None,
+                stream_actions=False):
             yield {
                 "type": "result",
                 "actions": {},
@@ -1748,6 +1734,35 @@ class TestConfigLoad:
         assert response.status_code == 200
         context_map.capture.assert_called_once_with(
             mock_ns.network, None, "/n", vl_names=mock_ns.voltage_level_namer.return_value)
+
+    def test_the_study_is_frozen_once_everything_is_loaded(self, client, mock_services):
+        from expert_backend import main
+
+        mock_ns, mock_rs = mock_services
+        mock_rs._dict_action = {}
+        mock_rs.get_active_model_name.return_value = "expert"
+        mock_rs.get_compute_overflow_graph.return_value = True
+        mock_ns.get_disconnectable_elements.return_value = []
+        mock_ns.get_monitored_elements.return_value = []
+        steps = []
+        mock_rs.reset.side_effect = lambda: steps.append("reset")
+        mock_ns.load_network.side_effect = lambda _path: steps.append("load")
+        mock_rs.update_config.side_effect = lambda _config: steps.append("update_config")
+        main.freeze_study.side_effect = lambda: steps.append("freeze")
+        with patch("expert_backend.main.context_map_service"):
+            response = client.post("/api/config", json={"network_path": "/n", "action_file_path": "/a"})
+        assert response.status_code == 200
+        assert steps == ["reset", "load", "update_config", "freeze"]
+
+    def test_a_failed_load_freezes_nothing(self, client, mock_services):
+        from expert_backend import main
+
+        mock_ns, _ = mock_services
+        mock_ns.load_network.side_effect = FileNotFoundError("/n")
+        with patch("expert_backend.main.context_map_service"):
+            response = client.post("/api/config", json={"network_path": "/n", "action_file_path": "/a"})
+        assert response.status_code == 400
+        main.freeze_study.assert_not_called()
 
 
 class TestStudyMutationBusyGate:

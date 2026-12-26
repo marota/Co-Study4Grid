@@ -95,6 +95,7 @@ reloaded session keeps its own tab.
 | Production sites | `couches._draw_nuclear`, for every type | The nuclear drawing — a ring of unit dots in an outline — for every other generation type: one site per type per substation from the operator's capacity threshold (200 MW by default), its outline a fine pastel of the colour of its **type**. Not drawn on opening — the map opens on the overview — they are shown from the legend's colour key, type by type, and by load with a slider. See *Production sites* and *Showing the units: by type, by load*. |
 | Network outline (*liseré*) | `fond._draw_network` | A thin pastel trace of the 400 kV (red `#e08b8b`) and 225 kV (green `#7fc39a`) circuits, under the transfers and the zones — to place flows and outages on the real grid. Two independent legend boxes, **off by default**. See *Network layers*. |
 | Consignations | `couches._draw_consignations` | The extra-high-voltage circuits the situation takes out: a greyed core inside a casing of the voltage's colour (400 kV red, wide and solid; 225 kV green, narrower and dashed — the second channel for colour-blind readers), a dot at each end, a transformer as a point; hover names the circuit. **On by default**; hideable from the legend. See *Network layers*. |
+| Table's mark | — (Co-Study) | The element a row of the tab's table asked for: a band along a line, a ring around a place, in the app's blue, under the consigned lines and the highlights. See *The table*. |
 | Highlights | — (Co-Study) | Contingency + overloads, dark casing under the signal colour, each overload's loading in a brick-orange pill beside its line, an attention ring around them, auto-framing and a *Zoom to contingency* button. |
 
 Every drawn transfer carries its value. On the country mesh the value sits
@@ -246,6 +247,23 @@ all in service. Carte-Front measures 58 to 169 on the real *PtFige*.
 The legend lists the count (`none` / `N of M placed` when relevant) and a
 voltage key. Hover: the circuit's name and id, its voltage, the two voltage
 levels it joins.
+
+## The table
+
+**▤** beside the tab's name lists what the map shows, in figures: every
+**injection** of the situation — production and consumption, their set points
+and limits, by type, substation, region, country — and its **consigned
+lines**, with what each could carry and the circuits left beside it. Both are
+read from the snapshot the map is built from, so their totals are the map's.
+Columns, filters and export: [`state-tables.md`](state-tables.md).
+
+A click on a row frames its element on the map and marks it, named by a *From
+the table: …* card under the contingency's; the mark stays until its ✕ or
+another row. The network state opened next is framed on the element too. The
+map stays on it when the contingency's overloads come in, as after any move of
+the operator's; the next contingency is framed as usual. The element's position
+comes from `POST /api/context-map/elements`, like the contingency's
+(`useContextMap.locate`).
 
 ## Nuclear units
 
@@ -570,7 +588,7 @@ where unknown).
 | Side | File |
 |------|------|
 | Backend | `expert_backend/services/context_map/` — `snapshot.py` (capture), `aggregate.py` (mesh + balances), `nuclear.py` (units layer), `sites.py` (the production sites of every other type, from a capacity threshold), `consignations.py` (the consignation rule), `network_layers.py` (outline + consignation payloads), `plants.py` (`power_plants.json` matching), `situation.py` (`situation.json` of a rebuilt hour), `regions.py` (RTE regions inferred for France alone, from `resources/rte_region_points.json`), `georef.py`, `geography.py` (ported constants, basemap, projection), `builder.py` (payload), `service.py` (singleton), `resources/europe_countries.geojson` |
-| Backend | `expert_backend/context_map_api.py` (routes), `main.py` (`/api/config` capture) |
+| Backend | `expert_backend/context_map_api.py` (routes), `main.py` (`/api/config` capture), `services/state_tables/context_tables.py` (the tab's table) |
 | Frontend | `hooks/useContextMap.ts`, `hooks/useClickOrDoubleClick.ts` (click vs double-click, shared with the action rings), `components/ContextMapView.tsx` (container, pan/zoom, cards, the legend and its filter), `components/ContextMapLayers.tsx` (SVG layers), `utils/contextMapGeometry.ts`, `utils/studyLoadSignal.ts`, `styles/tokens.ts` (`contextMapPalette`, `contextFiliereColors`) |
 | Tests | `expert_backend/tests/test_context_map.py`, `expert_backend/tests/test_context_map_consignations.py`, `scripts/pypsa_eur/test_match_power_plants.py`, `scripts/pypsa_eur/test_build_situation.py`, `useContextMap.test.ts`, `ContextMapView.test.tsx`, `contextMapGeometry.test.ts`, `VisualizationPanel.test.tsx`, `expert_backend/tests/test_context_map_sites.py` |
 

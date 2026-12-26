@@ -24,6 +24,7 @@ from expert_backend.services import equipment_names
 from expert_backend.services.context_map.plants import SCHEMA, _main_plant, load_plant_names
 from expert_backend.services.diagram.sld_render import build_feeder_labels
 from expert_backend.services.equipment_names import (
+    _switch_places,
     VoltageLevelNames,
     branch_names,
     busbar_names,
@@ -217,6 +218,30 @@ class TestManualActionNames:
         desc = build_switch_action_description({"BK_LINE": True}, VL, {
             "BK_LINE": "disjoncteur MANDAL71WARAN", VL: "MANDARINS 400kV"})
         assert desc == "Manoeuvre manuelle sur MANDARINS 400kV: disjoncteur MANDAL71WARAN ouvert"
+
+
+class TestSwitchPlaces:
+    """An action moves a few of the 100,000 switches of a national grid."""
+
+    TABLE = _df({s: {"voltage_level_id": VL} for s in ("BK_LINE", "COUPL", "OTHER")}, ["voltage_level_id"])
+
+    def _network(self, known=("BK_LINE", "COUPL", "OTHER")) -> MagicMock:
+        def get_switches(all_attributes=False, attributes=None, id=None):
+            if id is None:
+                return self.TABLE
+            if not set(id) <= set(known):
+                raise RuntimeError("unknown switch")
+            return self.TABLE.loc[id]
+        return MagicMock(get_switches=MagicMock(side_effect=get_switches))
+
+    def test_reads_the_switches_of_the_action_only(self):
+        net = self._network()
+        assert list(_switch_places(net, ["COUPL"]).index) == ["COUPL"]
+        net.get_switches.assert_called_once_with(attributes=["voltage_level_id"], id=["COUPL"])
+
+    def test_an_unknown_switch_does_not_cost_the_others_their_place(self):
+        places = _switch_places(self._network(), ["COUPL", "GONE"])
+        assert places.loc["COUPL", "voltage_level_id"] == VL
 
 
 class TestDescribeManualAction:

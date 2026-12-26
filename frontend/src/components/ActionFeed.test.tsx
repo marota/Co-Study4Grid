@@ -18,7 +18,6 @@ vi.mock('../api', () => ({
         simulateAndVariantDiagramStream: vi.fn(),
         getNetworkDiagram: vi.fn(),
         computeSuperposition: vi.fn(),
-        getActionBranchTable: vi.fn(),
     }
 }));
 
@@ -3904,75 +3903,19 @@ describe('ActionFeed', () => {
         });
     });
 
-    describe('the action card\'s Table', () => {
+    it('hands a card\'s Table over with its action, leaving the card as it is', () => {
         const details: ActionDetail = {
             description_unitaire: 'd', rho_before: [1.2], rho_after: [0.8],
             max_rho: 0.8, max_rho_line: 'LINE_1', is_rho_reduction: true,
         };
-        const tableRow = (id: string, loadingDelta: number) => ({
-            id, name: id, kind: 'line' as const, vl1: 'A', vl2: 'B', vl1_name: 'A', vl2_name: 'B',
-            kv1: 400, kv2: 400, region1: null, region2: null, country1: null, country2: null,
-            p_before: 100, p_after: 120, p_delta: 20,
-            loading_before: 50, loading_after: 50 + loadingDelta, loading_delta: loadingDelta,
-            status_before: 'closed' as const, status_after: 'closed' as const,
-        });
-
-        const mockTable = () => vi.mocked(api.getActionBranchTable).mockImplementation(async (actionId: string) => ({
-            action_id: actionId, contingency: ['LINE_1'], zone_mesh: null, countries: {},
-            lf_converged: true, lf_status: 'CONVERGED', non_convergence: null,
-            rows: [tableRow('L_SMALL', 2), tableRow(`L_BIG_${actionId}`, -30)],
-        }));
-
-        it('opens on the card\'s action and views it, keeps its filters for the next one, and zooms on a branch staying open', async () => {
-            mockTable();
-            const onAssetClick = vi.fn();
-            const onActionSelect = vi.fn();
-            const onVlDoubleClick = vi.fn();
-            render(<ActionFeed {...defaultProps} actions={{ act_a: details, act_b: details }}
-                onAssetClick={onAssetClick} onActionSelect={onActionSelect} onVlDoubleClick={onVlDoubleClick} />);
-
-            fireEvent.click(screen.getByTestId('action-card-act_a-table'));
-            // The table and the diagram beside it show the same action.
-            expect(onActionSelect).toHaveBeenCalledWith('act_a');
-            await screen.findByTestId('branch-row-L_BIG_act_a');
-            expect(api.getActionBranchTable).toHaveBeenCalledWith('act_a');
-            fireEvent.change(screen.getByTestId('branch-table-threshold-loading_delta'), { target: { value: '10' } });
-            expect(screen.queryByTestId('branch-row-L_SMALL')).not.toBeInTheDocument();
-
-            // A row zooms the action's diagram on its branch; the table stays.
-            fireEvent.click(screen.getByTestId('branch-row-L_BIG_act_a-name'));
-            expect(onAssetClick).toHaveBeenCalledWith('act_a', 'L_BIG_act_a', 'action');
-            expect(screen.getByTestId('branch-table-panel')).toBeInTheDocument();
-            // A substation opens its SLD on the Action tab — the chips' own handler.
-            fireEvent.click(screen.getByTestId('branch-row-L_BIG_act_a-vl1'));
-            expect(onVlDoubleClick).toHaveBeenCalledWith('act_a', 'A', 'action');
-
-            fireEvent.click(screen.getByTestId('branch-table-close'));
-            expect(screen.queryByTestId('branch-table-panel')).not.toBeInTheDocument();
-            fireEvent.click(screen.getByTestId('action-card-act_b-table'));
-            await screen.findByTestId('branch-row-L_BIG_act_b');
-            expect(screen.getByTestId('branch-table-threshold-loading_delta')).toHaveValue('10');
-            expect(screen.queryByTestId('branch-row-L_SMALL')).not.toBeInTheDocument();
-        });
-
-        it('follows the card on view while open, and closes when its action leaves the feed', async () => {
-            mockTable();
-            const onActionSelect = vi.fn();
-            const props = { ...defaultProps, onActionSelect, actions: { act_a: details, act_b: details } };
-            const { rerender } = render(<ActionFeed {...props} selectedActionId="act_a" />);
-            fireEvent.click(screen.getByTestId('action-card-act_a-table'));
-            // Already on view: the card is not selected again (it would fold).
-            expect(onActionSelect).not.toHaveBeenCalled();
-            await screen.findByTestId('branch-row-L_BIG_act_a');
-
-            rerender(<ActionFeed {...props} selectedActionId="act_b" />);
-            await screen.findByTestId('branch-row-L_BIG_act_b');
-            // No card on view: the table keeps the last action.
-            rerender(<ActionFeed {...props} selectedActionId={null} />);
-            expect(screen.getByTestId('branch-row-L_BIG_act_b')).toBeInTheDocument();
-
-            rerender(<ActionFeed {...props} actions={{ act_a: details }} selectedActionId={null} />);
-            expect(screen.queryByTestId('branch-table-panel')).not.toBeInTheDocument();
-        });
+        const onOpenTable = vi.fn();
+        const onActionSelect = vi.fn();
+        const props = { ...defaultProps, actions: { act_a: details, act_b: details }, onActionSelect };
+        const { rerender } = render(<ActionFeed {...props} />);
+        expect(screen.queryByTestId('action-card-act_b-table')).not.toBeInTheDocument();
+        rerender(<ActionFeed {...props} onOpenTable={onOpenTable} />);
+        fireEvent.click(screen.getByTestId('action-card-act_b-table'));
+        expect(onOpenTable).toHaveBeenCalledWith('act_b');
+        expect(onActionSelect).not.toHaveBeenCalled();
     });
 });

@@ -40,6 +40,7 @@ def make_stub_app(name: str) -> FastAPI:
     def whoami(request: Request) -> dict:
         return {"worker": name, "network": state["network"], "pid": os.getpid(),
                 "overflow_dir": os.environ.get("COSTUDY4GRID_OVERFLOW_DIR"),
+                "helpers": os.environ.get("COSTUDY4GRID_SIMULATION_HELPERS"),
                 "accept_encoding": request.headers.get("accept-encoding")}
 
     @app.get("/api/busy")

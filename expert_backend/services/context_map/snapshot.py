@@ -38,17 +38,18 @@ from expert_backend.services.context_map.consignations import detect_consignatio
 from expert_backend.services.context_map.plants import PlantMatching
 from expert_backend.services.element_names import branch_display_name
 from expert_backend.services.equipment_names import VoltageLevelNames, branch_names
+from expert_backend.services.injections import (
+    CARRIER_PROPERTY,
+    GENRE_PROPERTY,
+    NEIGHBOUR_PROPERTY,
+    injection_frame,
+    read_batteries,
+)
 
 logger = logging.getLogger(__name__)
 
 #: Substation properties naming the region (first non-empty wins).
 REGION_PROPERTIES = ("regionCvg",)
-#: Generator property naming the generation type (Convergence).
-GENRE_PROPERTY = "genreCvg"
-#: Generator property naming the fuel (powerplantmatching's types).
-CARRIER_PROPERTY = "carrier"
-#: Load property naming the country a fictitious load exchanges with.
-NEIGHBOUR_PROPERTY = "neighbour"
 
 
 @dataclass
@@ -95,6 +96,10 @@ class NetworkSnapshot:
     #: ``name``, ``source`` / ``genre`` / ``carrier`` (its type, as in
     #: ``generators``).
     units: pd.DataFrame = field(default_factory=pd.DataFrame)
+    #: Every injection, connected or NOT — generators, batteries, loads and
+    #: exchanges in one table (``services/injections``): the Context tab's
+    #: *Injections* table.
+    injections: pd.DataFrame = field(default_factory=lambda: injection_frame(None, None))
     #: Plants matched onto the untyped generators (``power_plants.json``
     #: beside the network file — attached by the service, not read here).
     plants: PlantMatching | None = None
@@ -283,10 +288,13 @@ def capture_snapshot(network: Any, vl_names: VoltageLevelNames | None = None) ->
     snap.exchanges = all_loads[exchange.to_numpy()].assign(neighbour=neighbour[exchange])
     snap.nuclear = _nuclear(gens)
     snap.units = _units(gens)
+    batteries = read_batteries(network)
+    snap.injections = injection_frame(gens, loads, batteries)
 
-    for df in (gens, loads):
+    injections = [df for df in (gens, loads, batteries) if df is not None]
+    for df in injections:
         snap.injection_vl.update({str(k): str(v) for k, v in _col(df, "voltage_level_id", "").items()})
-    for table in (vls, gens, loads):
+    for table in (vls, *injections):
         names = _col(table, "name", "").fillna("")
         snap.names.update({str(k): str(v) for k, v in names.items() if v})
     # Voltage levels and branches read as everywhere else in the app: a

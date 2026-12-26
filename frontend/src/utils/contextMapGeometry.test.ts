@@ -11,7 +11,7 @@ import type {
 } from '../types';
 import {
     FIGURE_WIDTH_PT, PROD_REF_MW, RENDER_SIZE,
-    arcControl, arrowHead, arrowWidthPt, drawnUnits, formatMw, highlightBox, pastelColor, pieSlices, polylineMidpoint,
+    arcControl, arrowHead, arrowWidthPt, drawnUnits, formatMw, frameView, highlightBox, pastelColor, pieSlices, polylineMidpoint,
     productionMix, ptUnit, rampColor, renderScale, separateCoincident, siteLoad, soloFiliere, toggleFiliere, trimmedArc, unitFilieres,
     volumeRadiusPt, type Point,
 } from './contextMapGeometry';
@@ -131,6 +131,43 @@ describe('labels and highlights', () => {
         const box = highlightBox(data, [hl([[1, 1], [2, 3]], []), hl(null, [[4, 2]])]);
         expect(box).toEqual({ x: 1 * k, y: 1 * k, w: 3 * k, h: 2 * k });
         expect(highlightBox(data, [])).toBeNull();
+    });
+});
+
+describe('frameView', () => {
+    const base = { x: 0, y: 0, w: 1000, h: 500 };
+    const tab = { width: 800, height: 400 };
+    const whole = { x: 0, y: 0, w: 800, h: 400 };
+    const box = { x: 390, y: 195, w: 20, h: 10 };
+    /** Where a point of the map shows in the tab, in px. */
+    const onScreen = (view: ReturnType<typeof frameView>, x: number, y: number) => {
+        const scale = Math.min(tab.width / view.w, tab.height / view.h);
+        return [(x - view.x - view.w / 2) * scale + tab.width / 2, (y - view.y - view.h / 2) * scale + tab.height / 2];
+    };
+
+    it('centres the box, padded, in the map\'s own aspect ratio', () => {
+        expect(frameView(box, base, tab, whole, 0, 2)).toEqual({ x: 380, y: 190, w: 40, h: 20 });
+        // A tall box: its height decides.
+        expect(frameView({ x: 0, y: 0, w: 10, h: 100 }, base, tab, whole, 0, 1)).toMatchObject({ w: 200, h: 100 });
+    });
+
+    it('stays a share of the map wide, for context', () => {
+        expect(frameView(box, base, tab, whole, 0.3, 1)).toMatchObject({ w: 300, h: 150 });
+    });
+
+    it('shows the box whole in the band a table window leaves in sight', () => {
+        const band = { x: 500, y: 0, w: 300, h: 400 };
+        const view = frameView(box, base, tab, band, 0, 1);
+        const [cx, cy] = onScreen(view, 400, 200);
+        expect(cx).toBeCloseTo(650);
+        expect(cy).toBeCloseTo(200);
+        expect(onScreen(view, 390, 195)[0]).toBeGreaterThanOrEqual(band.x - 1e-6);
+        expect(onScreen(view, 410, 205)[0]).toBeLessThanOrEqual(band.x + band.w + 1e-6);
+        expect(view.w / view.h).toBeCloseTo(2);
+    });
+
+    it('ignores the band of a tab without a size yet', () => {
+        expect(frameView(box, base, { width: 0, height: 0 }, { x: 0, y: 0, w: 0, h: 0 }, 0, 2)).toEqual({ x: 380, y: 190, w: 40, h: 20 });
     });
 });
 

@@ -268,16 +268,18 @@ export interface Style {
     /**
      * A line halo whose width follows the zoom (`--nad-halo-w`, App.css): its
      * width as a multiple of that var — the contingency halo is wider than
-     * the others. 0 for every other stroke.
+     * the others, the inspected element's outline narrower. 0 for every other
+     * stroke.
      */
     zoomWidth: number;
     /** Dash pattern, same units as `width`. */
     dash: number[];
 }
 
-// The overload / action / contingency halos: App.css binds their stroke
-// width to `--nad-halo-w`, which usePanZoom recomputes from the zoom.
-const HALO_GROUPS = '.nad-overloaded, .nad-action-target, .nad-contingency-highlight';
+// The overload / action / contingency halos and the inspected element's
+// outline: App.css binds their stroke width to `--nad-halo-w`, which
+// usePanZoom recomputes from the zoom.
+const HALO_GROUPS = '.nad-overloaded, .nad-action-target, .nad-contingency-highlight, .nad-inspected';
 const HALO_SHAPES = new Set(['path', 'line', 'polyline', 'rect', 'polygon']);
 /** App.css's fallback for `--nad-halo-w` while usePanZoom has not set it. */
 const HALO_DEFAULT_PX = 24;

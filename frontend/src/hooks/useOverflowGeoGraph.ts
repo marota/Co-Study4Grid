@@ -9,22 +9,31 @@
 // view serves), routed onto the N-1 NAD's branches and drawn over it, its
 // layers / report threshold dimming parts of it. None before an analysis
 // has built a graph — the view then shows the N-1 NAD and the pins only.
+// A click on a line of a null-flow path selects its reconnection loop: the
+// loop stays lit, layers and threshold aside, and the rest dims.
 
-import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useOverflowGraph } from './useOverflowGraph';
 import type { DiagramData, FlowDelta, MetadataIndex, OverflowGraph, OverflowGraphLayer, ViewBox } from '../types';
 import { interactionLogger } from '../utils/interactionLogger';
 import { getIdMap } from '../utils/svg/idMap';
 import { readBranchGeometry } from '../utils/svg/branchLabels';
 import { readPinBaseRadius } from '../utils/svg/actionPinRender';
+import { CLICK_SLOP_PX } from '../utils/svg/canvasProxy';
 import {
-    belowThreshold, dimmedByLayers, overflowGeoFitRect, routeOverflowGraph, unplacedEdges,
+    belowThreshold, dimmedByLayers, loopSelectionOf, overflowGeoFitRect, routeOverflowGraph, unplacedEdges,
+    type LoopSelection,
 } from '../utils/svg/overflowGeo';
 import {
     applyOverflowGeoDimming, applyOverflowGeoLayer, OVERFLOW_GEO_LAYER_CLASS, unitsPerPx,
 } from '../utils/svg/overflowGeoRender';
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
+/** What a click may land on without clearing a loop: a graph node, a pin. */
+const KEEPS_LOOP = '.nad-overflow-node, .nad-action-overview-pins';
+
+/** Why a selected loop was let go (`overflow_loop_cleared`). */
+export type LoopClearReason = 'escape' | 'show_all' | 'same_line' | 'empty_space';
 
 export interface OverflowGeoGraphState {
     graph: OverflowGraph | null;
@@ -44,6 +53,9 @@ export interface OverflowGeoGraphState {
     graphFit: ViewBox | null;
     /** The reports, as the "change" BranchLabelLayer writes on each branch. */
     labelDiagram: DiagramData | null;
+    /** The reconnection loop a click on a line of a null-flow path selected. */
+    loop: LoopSelection | null;
+    clearLoop: (reason: LoopClearReason) => void;
 }
 
 export function useOverflowGeoGraph(
@@ -66,6 +78,72 @@ export function useOverflowGeoGraph(
     );
     const setTickedKeys = useCallback((keys: ReadonlySet<string>) => setTicked({ graph, keys }), [graph]);
 
+    // The loop selected, for the graph it was picked in: a new graph drops it.
+    const [loopPick, setLoopPick] = useState<{ graph: OverflowGraph; edgeId: string } | null>(null);
+    const loop = useMemo<LoopSelection | null>(
+        () => (graph && loopPick?.graph === graph ? loopSelectionOf(graph, loopPick.edgeId) : null),
+        [graph, loopPick],
+    );
+    const pickLoop = useCallback((edgeId: string) => {
+        const picked = graph ? loopSelectionOf(graph, edgeId) : null;
+        if (!graph || !picked) return;
+        setLoopPick({ graph, edgeId });
+        const line = graph.edges.find(e => e.id === edgeId)?.line ?? edgeId;
+        interactionLogger.record('overflow_loop_selected', { line, loops: picked.lines });
+    }, [graph]);
+    const clearLoop = useCallback((reason: LoopClearReason) => {
+        if (!loop) return;
+        setLoopPick(null);
+        interactionLogger.record('overflow_loop_cleared', { reason });
+    }, [loop]);
+
+    // A click on a line of a null-flow path selects its loop; a second click
+    // on it, or one on empty space, lets it go. A pan is no click. The press
+    // target is read on mousedown, as for the voltage levels
+    // (vlInteractions.ts): a drag makes the diagram transparent to the pointer.
+    const latestLoop = useRef({ loop, pickLoop, clearLoop });
+    useLayoutEffect(() => { latestLoop.current = { loop, pickLoop, clearLoop }; });
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container || !visible) return;
+        let press: { x: number; y: number; edgeId: string | null; keeps: boolean } | null = null;
+        const onDown = (evt: MouseEvent) => {
+            const target = evt.target instanceof Element ? evt.target : null;
+            const hit = target?.closest('.nad-overflow-edge__hit');
+            press = {
+                x: evt.clientX, y: evt.clientY,
+                edgeId: hit?.closest<SVGGElement>('.nad-overflow-edge')?.dataset.edgeId ?? null,
+                keeps: !!target?.closest(KEEPS_LOOP),
+            };
+        };
+        const onClick = (evt: MouseEvent) => {
+            const p = press;
+            press = null;
+            if (!p || Math.hypot(evt.clientX - p.x, evt.clientY - p.y) > CLICK_SLOP_PX) return;
+            const { loop: current, pickLoop: pick, clearLoop: clear } = latestLoop.current;
+            if (p.edgeId) {
+                if (current?.edgeId === p.edgeId) clear('same_line');
+                else pick(p.edgeId);
+            } else if (current && !p.keeps) {
+                clear('empty_space');
+            }
+        };
+        container.addEventListener('mousedown', onDown);
+        container.addEventListener('click', onClick);
+        return () => {
+            container.removeEventListener('mousedown', onDown);
+            container.removeEventListener('click', onClick);
+        };
+    }, [containerRef, visible]);
+    // Esc lets the loop go, in the window the view is in (it may be detached).
+    useEffect(() => {
+        const doc = containerRef.current?.ownerDocument;
+        if (!loop || !visible || !doc) return;
+        const onKey = (evt: KeyboardEvent) => { if (evt.key === 'Escape') clearLoop('escape'); };
+        doc.addEventListener('keydown', onKey);
+        return () => doc.removeEventListener('keydown', onKey);
+    }, [containerRef, loop, visible, clearLoop]);
+
     // Drawn on the mounted NAD once both are in hand and it is on screen
     // (each time it shows again: cheap); taken off without a graph.
     useEffect(() => {
@@ -77,7 +155,8 @@ export function useOverflowGeoGraph(
             return;
         }
         if (!visible) return;
-        const routed = routeOverflowGraph(graph, readBranchGeometry(container, n1MetaIndex), n1MetaIndex);
+        const lines = new Set(graph.edges.flatMap(e => (e.line ? [e.line] : [])));
+        const routed = routeOverflowGraph(graph, readBranchGeometry(container, n1MetaIndex, lines), n1MetaIndex);
         // A disk as drawn: large grids boost them with a transform, which
         // the `r` attribute does not tell.
         const idMap = getIdMap(container);
@@ -93,13 +172,19 @@ export function useOverflowGeoGraph(
 
     const dimmed = useMemo(() => {
         if (!graph) return { nodes: EMPTY_SET, edges: EMPTY_SET };
+        if (loop) {
+            return {
+                nodes: new Set(graph.nodes.map(n => n.id).filter(id => !loop.nodes.has(id))),
+                edges: new Set(graph.edges.map(e => e.id).filter(id => !loop.edges.has(id))),
+            };
+        }
         const byLayers = dimmedByLayers(graph, tickedKeys);
         const below = belowThreshold(graph, threshold);
         return {
             nodes: new Set([...byLayers.nodes, ...below.nodes]),
             edges: new Set([...byLayers.edges, ...below.edges]),
         };
-    }, [graph, tickedKeys, threshold]);
+    }, [graph, tickedKeys, threshold, loop]);
     useEffect(() => {
         if (graph) applyOverflowGeoDimming(containerRef.current, dimmed.nodes, dimmed.edges);
     }, [containerRef, dimmed, preparedSvg, graph, n1MetaIndex, visible]);
@@ -133,5 +218,6 @@ export function useOverflowGeoGraph(
     return {
         graph, error, loading,
         tickedKeys, toggleLayer, toggleAll, threshold, setThreshold, maxReport, unplaced, graphFit, labelDiagram,
+        loop, clearLoop,
     };
 }

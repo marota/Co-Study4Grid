@@ -25,13 +25,18 @@ GZIP_MIN_BYTES = 10_000
 GZIP_LEVEL = 5
 
 
+def _json_text(payload: Any) -> str:
+    """``payload`` as compact JSON. The services answer in native Python types:
+    ``jsonable_encoder`` only sees what ``json`` cannot write (a pydantic model,
+    a date…). Going through a whole payload with it took a quarter of a click
+    on an action card, for the same text."""
+    return json_module.dumps(payload, separators=(",", ":"), ensure_ascii=False, default=jsonable_encoder)
+
+
 def maybe_gzip_svg_text(diagram: dict, request: Request) -> Response:
     diagram = dict(diagram)
     svg = diagram.pop("svg", "")
-    meta_line = json_module.dumps(
-        jsonable_encoder(diagram), separators=(",", ":"), ensure_ascii=False
-    )
-    body = (meta_line + "\n" + svg).encode("utf-8")
+    body = (_json_text(diagram) + "\n" + svg).encode("utf-8")
     accept = request.headers.get("accept-encoding", "")
     if len(body) < GZIP_MIN_BYTES or "gzip" not in accept.lower():
         return Response(
@@ -51,8 +56,7 @@ def maybe_gzip_svg_text(diagram: dict, request: Request) -> Response:
 
 
 def maybe_gzip_json(payload: Any, request: Request) -> Response:
-    data = jsonable_encoder(payload)
-    body = json_module.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    body = _json_text(payload).encode("utf-8")
     accept = request.headers.get("accept-encoding", "")
     if len(body) < GZIP_MIN_BYTES or "gzip" not in accept.lower():
         return Response(

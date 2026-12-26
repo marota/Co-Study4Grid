@@ -41,6 +41,15 @@ describe('prepareDimmedNad', () => {
         expect(mounted.getAttribute('viewBox')).toBe('40 20 10 5');
     });
 
+    it('leaves behind the outline of the element inspected on the N-1 tab', () => {
+        const mounted = new DOMParser().parseFromString(
+            SVG.replace('<g class="nad-vl-nodes">', '<g id="nad-background-layer"><g class="nad-inspected"/><g class="nad-inspected nad-inspected--core"/></g>$&'),
+            'image/svg+xml',
+        ).querySelector('svg') as SVGSVGElement;
+        expect(prepareDimmedNad(mounted)?.querySelectorAll('.nad-inspected')).toHaveLength(0);
+        expect(mounted.querySelectorAll('.nad-inspected')).toHaveLength(2);
+    });
+
     it('has nothing to dim without a source', () => {
         expect(prepareDimmedNad(null)).toBeNull();
         expect(prepareDimmedNad('')).toBeNull();

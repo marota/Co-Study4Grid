@@ -9,7 +9,7 @@ import type { MetadataIndex, OverflowGraph, OverflowGraphEdge, OverflowGraphNode
 import type { BranchGeometry } from './branchLabels';
 import {
     EDGE_MAX_PX, EDGE_MIN_PX, belowThreshold, dimmedByLayers, edgeRole, edgeWidthPx, halfWay,
-    overflowFileOf, overflowGeoFitRect, overflowReportsOf, routeOverflowGraph, unplacedEdges,
+    loopSelectionOf, overflowFileOf, overflowGeoFitRect, overflowReportsOf, routeOverflowGraph, unplacedEdges,
 } from './overflowGeo';
 
 const node = (id: string, extra: Partial<OverflowGraphNode> = {}): OverflowGraphNode => ({
@@ -238,5 +238,39 @@ describe('dimming', () => {
         const all = belowThreshold({ ...graph, edges: graph.edges.slice(0, 2) }, 1000);
         expect([...all.nodes].sort()).toEqual(['A', 'B', 'C']);
         expect(belowThreshold(graph, 0).edges.size).toBe(0);
+    });
+});
+
+describe('loopSelectionOf', () => {
+    // Reconnecting open_1 closes A - C - B; open_2, A - C - D - B. `shared` is on both paths.
+    const graph: OverflowGraph = {
+        nodes: ['A', 'B', 'C', 'D'].map(id => node(id)),
+        edges: [
+            edge('e1', 'A', 'C', { line: 'shared', reconnection_loops: ['open_1', 'open_2'] }),
+            edge('e2', 'C', 'B', { line: 'open_1', style: 'dashed', reconnection_loops: ['open_1'] }),
+            edge('e3', 'C', 'D', { line: 'cd', reconnection_loops: ['open_2'] }),
+            edge('e4', 'D', 'B', { line: 'open_2', style: 'dashed', reconnection_loops: ['open_2'] }),
+            edge('e5', 'A', 'B', { line: 'overloaded', is_overload: true }),
+        ],
+        layers: [],
+    };
+
+    it('shows an open line\'s own loop', () => {
+        const loop = loopSelectionOf(graph, 'e2');
+        expect(loop?.lines).toEqual(['open_1']);
+        expect([...loop!.edges].sort()).toEqual(['e1', 'e2']);
+        expect([...loop!.nodes].sort()).toEqual(['A', 'B', 'C']);
+        expect([...loopSelectionOf(graph, 'e4')!.edges].sort()).toEqual(['e1', 'e3', 'e4']);
+    });
+
+    it('shows every loop another line is on', () => {
+        const loop = loopSelectionOf(graph, 'e1');
+        expect(loop?.lines).toEqual(['open_1', 'open_2']);
+        expect([...loop!.edges].sort()).toEqual(['e1', 'e2', 'e3', 'e4']);
+    });
+
+    it('selects nothing from a line on no loop', () => {
+        expect(loopSelectionOf(graph, 'e5')).toBeNull();
+        expect(loopSelectionOf(graph, 'nope')).toBeNull();
     });
 });

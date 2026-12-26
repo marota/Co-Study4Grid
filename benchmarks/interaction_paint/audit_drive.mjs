@@ -36,7 +36,7 @@ const expCss = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).p
 const profile = path.join(os.tmpdir(), `cs4g_audit_prof_${PORT}`);
 if (!ATTACH) fs.rmSync(profile, { recursive: true, force: true });
 
-const gpuFlags = ['--use-angle=gl', '--enable-gpu', '--ignore-gpu-blocklist'];
+const gpuFlags = [`--use-angle=${process.platform === 'darwin' ? 'metal' : 'gl'}`, '--enable-gpu', '--ignore-gpu-blocklist'];
 const proc = ATTACH ? { kill() {} } : launchChrome({ port: PORT, profile, headless: !HEADED, gpu: HW === 'gpu', width: W, height: H,
   extra: HW === 'gpu' ? gpuFlags : [] });
 const log = (...a) => console.error(`[${HW}/${MODE}${EXPF ? '+' + EXPF : ''}]`, ...a);

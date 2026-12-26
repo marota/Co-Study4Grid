@@ -97,10 +97,13 @@ class ContextMapService:
             self._layout_path = resolve_layout_path(layout_path, network_path)
             self._capture_id += 1
 
-    def get_map(self) -> ContextMap | None:
-        """The built map (lazily, once per capture); ``None`` before a load."""
+    def study(self) -> tuple[ContextMap, NetworkSnapshot] | None:
+        """The built map (lazily, once per capture) and the snapshot it comes
+        from; ``None`` before a load."""
         with self._lock:
-            if self._map is None and self._snapshot is not None:
+            if self._snapshot is None:
+                return None
+            if self._map is None:
                 start = time.perf_counter()
                 layout = load_layout_points(self._layout_path)
                 self._map = build_context_map(self._snapshot, layout)
@@ -111,7 +114,12 @@ class ContextMapService:
                                 time.perf_counter() - start, payload["mesh"], payload["georef"])
                 else:
                     logger.info("Context map: none for this network — %s", payload["unavailable_reason"])
-            return self._map
+            return self._map, self._snapshot
+
+    def get_map(self) -> ContextMap | None:
+        """The built map; ``None`` before a load."""
+        study = self.study()
+        return study[0] if study else None
 
     def outline(self) -> dict | None:
         """The 400 / 225 kV network outline of the built map (once per

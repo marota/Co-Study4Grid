@@ -32,7 +32,8 @@ MODEL = {
             "label": "-533 <BR/>  <B>108%</B>  → 0%", "is_overload": "True", "is_monitored": "True",
             "on_constrained_path": "True"}},
         {"id": "edge2", "source": "VL_b", "target": "VL_c", "attrs": {
-            "name": "line_bc", "capacity": "29.0", "color": "coral", "label": "29", "style": "dashed"}},
+            "name": "line_bc", "capacity": "29.0", "color": "coral", "label": "29", "style": "dashed",
+            "reconnection_loops": "line_bc"}},
         {"id": "edge3", "source": "__GRID_SOURCE__", "target": "VL_a", "attrs": {"name": "__GRID_SOURCE__"}},
     ],
     "layers": [
@@ -74,6 +75,16 @@ def test_edges_are_lines_with_their_report_and_flags() -> None:
     plain = edges["edge2"]
     assert plain["color"] == "coral" and plain["style"] == "dashed"
     assert plain["loading_before"] is None and plain["is_overload"] is False
+
+
+def test_lines_list_the_reconnection_loops_they_are_on() -> None:
+    edges = {e["id"]: e for e in overflow_graph_payload(_html())["edges"]}
+    assert edges["edge2"]["reconnection_loops"] == ["line_bc"]
+    assert edges["edge1"]["reconnection_loops"] == []  # no tag (alphaDeesp < 0.3.6 tags none)
+    model = json.loads(json.dumps(MODEL))
+    model["edges"][0]["attrs"]["reconnection_loops"] = "line_bc line_xy"
+    edges = {e["id"]: e for e in overflow_graph_payload(_html(model))["edges"]}
+    assert edges["edge1"]["reconnection_loops"] == ["line_bc", "line_xy"]
 
 
 def test_layers_keep_their_members() -> None:

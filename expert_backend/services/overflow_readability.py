@@ -17,6 +17,9 @@
   joined, its first report, and a ``+k`` badge listing the folded nodes;
   a click on the badge unfolds that chain. Folded elements are hidden with
   ``visibility`` so the pin overlay still measures them.
+* **A selection wins** (a node's neighbourhood, a reconnection loop): what it
+  lights stays lit under the threshold, and a folded chain follows it — lit
+  with one of its lines, dimmed with the rest otherwise.
 * **An unticked layer takes its members off**, as in the app's Geo view —
   the viewer lit an element while ONE of its layers was ticked, so
   unticking Negative left the constrained path's negative lines lit. A line
@@ -70,6 +73,8 @@ _STYLE = """<style id="__STYLE_ID__">
   #stage svg g.cs4g-fold text { fill: __TEXT_LIGHT__; font-size: 10px; }
   html[data-cs4g-theme="dark"] #stage svg g.cs4g-fold text.cs4g-fold-report { fill: __TEXT_DARK__; }
   #stage svg .cs4g-below { opacity: var(--dim-opacity, 0.12); }
+  #stage svg g.graph.has-selection .cs4g-below.hl { opacity: 1; }
+  #stage svg g.graph.has-selection g.cs4g-fold:not(.hl) { opacity: var(--dim-opacity, 0.12); }
   #stage svg .cs4g-folded { visibility: hidden; pointer-events: none; }
   #stage svg .cs4g-hidden { visibility: hidden; pointer-events: none; }
   #stage svg g.cs4g-fold .cs4g-fold-badge { cursor: pointer; }
@@ -274,6 +279,7 @@ _SCRIPT = """<script id="__SCRIPT_ID__">
     f.group = group;
     group.classList.toggle('cs4g-below', isBelow(f.edges[0]));
     group.classList.toggle('cs4g-hidden', edgeEls[f.edges[0]].classList.contains('cs4g-hidden'));
+    syncFoldSelection();
   }
   function unfold(f) {
     if (!f.group) return;
@@ -282,6 +288,18 @@ _SCRIPT = """<script id="__SCRIPT_ID__">
     f.edges.forEach(function(id) { edgeEls[id].classList.remove('cs4g-folded'); });
     f.nodes.forEach(function(n) { nodeEls[n].classList.remove('cs4g-folded'); });
   }
+  // The viewer's selection (``has-selection`` on the graph, ``hl`` on what
+  // it lights) reaches the folded chains: lit with one of their lines.
+  function syncFoldSelection() {
+    const selecting = root.classList.contains('has-selection');
+    folds.forEach(function(f) {
+      if (!f.group) return;
+      f.group.classList.toggle('hl', selecting && f.edges.some(function(id) {
+        return edgeEls[id].classList.contains('hl');
+      }));
+    });
+  }
+  new MutationObserver(syncFoldSelection).observe(root, { attributes: true, attributeFilter: ['class'] });
 
   // ---- Sidebar section -----------------------------------------------
   const folded = folds.reduce(function(n, f) { return n + f.nodes.length; }, 0);

@@ -6,6 +6,7 @@
 // This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface to help solve contigencies for a grid state under study. 
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useLayoutEffect } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { computeHaloWidthPx, usePanZoom, wheelZoomFactor } from './usePanZoom';
 import { setSmoothPanZoomMode } from '../utils/smoothPanZoom';
@@ -127,6 +128,24 @@ describe('usePanZoom', () => {
 
         expect(result.current.viewBox).toEqual(newIVB);
         expect(svg.getAttribute('viewBox')).toBe('0 0 2000 1600');
+    });
+
+    it('frames a new diagram before the browser paints it', () => {
+        // From a passive effect the browser draws the diagram whole first, then
+        // again as framed: over a second for nothing on a large grid. A layout
+        // effect declared after the hook sees what is about to be painted.
+        const { container, svg } = createMockSvgContainer('0 0 500 500');
+        const ref = { current: container };
+        const painted: (string | null)[] = [];
+        const { rerender } = renderHook(({ ivb }) => {
+            usePanZoom(ref, ivb, true);
+            useLayoutEffect(() => { painted.push(svg.getAttribute('viewBox')); });
+        }, { initialProps: { ivb: initialVB as ViewBox | null } });
+        expect(painted[0]).toBe('0 0 1000 800');
+
+        painted.length = 0;
+        rerender({ ivb: { x: 0, y: 0, w: 2000, h: 1600 } });
+        expect(new Set(painted)).toEqual(new Set(['0 0 2000 1600']));
     });
 
     it('does not crash when svgRef is null', () => {

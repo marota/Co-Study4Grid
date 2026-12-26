@@ -148,8 +148,13 @@ const printedValue = (info: Element | undefined): number | null => {
  * Every branch of the mounted NAD: its polyline (pypowsybl draws each half
  * from its node to the middle), its middle, its flow arrows and the MW they
  * read. Read once per diagram — positions do not change with the view.
+ * `only`: these branches alone — on the European grid, all of them take 60 ms.
  */
-export const readBranchGeometry = (container: HTMLElement, metaIndex: MetadataIndex): BranchGeometry[] => {
+export const readBranchGeometry = (
+    container: HTMLElement,
+    metaIndex: MetadataIndex,
+    only?: ReadonlySet<string>,
+): BranchGeometry[] => {
     const idMap = getIdMap(container);
     const out: BranchGeometry[] = [];
     // pypowsybl colours each half by its voltage class (`nad-vl300to500`…):
@@ -167,6 +172,7 @@ export const readBranchGeometry = (container: HTMLElement, metaIndex: MetadataIn
         return ink;
     };
     for (const [id, edge] of metaIndex.edgesByEquipmentId) {
+        if (only && !only.has(id)) continue;
         const g = edge.svgId ? idMap.get(edge.svgId) : undefined;
         if (!g) continue;
         let lines = Array.from(g.querySelectorAll('polyline.nad-edge-path'));

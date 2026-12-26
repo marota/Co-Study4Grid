@@ -44,7 +44,7 @@ from expert_backend.services.recommender_service import recommender_service
 from expert_op4grid_recommender import config
 
 @pytest.fixture(scope="module")
-def analysis_setup():
+def analysis_setup(load_study):
     project_root = Path(__file__).parent.parent.parent
     network_path = project_root / "data" / "bare_env_small_grid_test"
     action_file_path = project_root / "data" / "action_space" / "reduced_model_actions_test.json"
@@ -66,9 +66,7 @@ def analysis_setup():
             self.pypowsybl_fast_mode = False # Disable fast mode for better consistency
             self.do_visualization = False  # Skip visualization in tests
 
-    from expert_backend.services.network_service import network_service
-    network_service.load_network(str(network_path))
-    recommender_service.update_config(Settings(network_path, action_file_path))
+    load_study(Settings(network_path, action_file_path))
 
     # Run analysis
     iterator = recommender_service.run_analysis(contingency)

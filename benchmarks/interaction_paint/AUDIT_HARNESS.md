@@ -39,8 +39,9 @@ python3 audit_summarize.py off.json off_sw.json css.json
 ```
 
 `--hw gpu` launches headless Chrome with `--use-angle=gl --enable-gpu
---ignore-gpu-blocklist` (hardware raster + GPU compositing; check the `gpu`
-field of the result file), `--hw sw` adds `--disable-gpu`. `--mode` sets the
+--ignore-gpu-blocklist` (`metal` instead of `gl` on macOS; hardware raster + GPU
+compositing; check the `gpu` field of the result file), from `$CHROME` or
+`/usr/bin/google-chrome`, `--hw sw` adds `--disable-gpu`. `--mode` sets the
 `cs4g-smooth-pan-zoom` preference (`off` / `gpu` / `bitmap` / `canvas`;
 `canvas` is the production gesture proxy, the app's default since
 2026-11-15). `--url` points at the app (default `http://127.0.0.1:8000/`):
@@ -104,6 +105,9 @@ running detached).
 
 ## Pitfalls
 
+- **Only zeros in the table** (`upd 0`, `first null`): the instrumentation reads
+  the first `.svg-container` on view. Until 2026-12-25 it took the first one of
+  the page, which had become the Geo view's, hidden behind the N tab.
 - **Machine load drifts** (an operator backend, other sessions): jump timings
   moved 100–200 ms between a morning and an afternoon run. Compare variants
   back to back in one sitting.

@@ -14,8 +14,10 @@ Covers the three primitives introduced in
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
+from pathlib import Path
 from unittest.mock import MagicMock
 
 from expert_backend.services.recommender_service import (
@@ -186,6 +188,31 @@ def test_decorators_noop_without_lock():
     h = _NoLock()
     assert h.f() == "ok"
     assert list(h.g()) == ["a", "b"]
+
+
+# The service methods the routes call without the lock, none of which switches
+# the network's variant.
+LOCK_FREE = {
+    "network_lock",                 # the lock itself: /api/config holds it ...
+    "reset",                        # ... around this one
+    "try_begin_study_mutation", "end_study_mutation",
+    "get_prefetched_base_nad",      # waits for the thread that holds it
+    "restore_analysis_context", "get_all_action_ids",
+    "get_active_model_name", "get_compute_overflow_graph", "_apply_model_settings",
+}
+
+
+def test_every_other_method_a_route_calls_holds_the_lock():
+    """A new entry point is locked, or named in ``LOCK_FREE``: step 2 was
+    neither, and a diagram opened meanwhile changed its results."""
+    routes = Path(__file__).parents[1].glob("*.py")
+    called = {name for path in routes
+              for name in re.findall(r"\brecommender_service\.(\w+)", path.read_text(encoding="utf-8"))}
+    methods = {name: fn for name in called if callable(fn := getattr(RecommenderService, name, None))}
+    lock_module = with_network_lock.__code__.co_filename
+    unlocked = {name for name, fn in methods.items() if fn.__code__.co_filename != lock_module}
+    assert "run_analysis_step2" in methods
+    assert unlocked == LOCK_FREE
 
 
 # ---------------------------------------------------------------------

@@ -8,7 +8,7 @@ each disk:
 | Gesture | Effect |
 |---------|--------|
 | **Hover** | Shows the VL name in a small floating tooltip — but only while the on-diagram VL labels are hidden (the `🏷 VL` toggle), or for a PyPSA virtual bus, which is never labelled. When the labels are visible the name is already drawn, so the tooltip stays out of the way. |
-| **Single-click (disk)** | Selects the VL: fills the bottom-left **Inspect** field with the VL id, auto-zooms / highlights it, and surfaces the `📄 SLD` shortcut — exactly as typing the name into the Inspect box would. |
+| **Single-click (disk)** | Selects the VL: fills the bottom-left **Inspect** field with the VL id, auto-zooms on it, outlines it in blue in every state ([state-tables.md](state-tables.md#what-a-click-does)), and surfaces the `📄 SLD` shortcut — exactly as typing the name into the Inspect box would. |
 | **Single-click (name box)** | Opens the VL's Single Line Diagram overlay directly — the name label next to the disk is a second, larger click target for the SLD. On a large grid the name is `VlLabelLayer`'s ([vl-name-labels.md](vl-name-labels.md)); in the Overflow Geo view it is the overflow graph's own name (§ *Names and rings a view draws itself*). |
 | **Double-click (disk or name box)** | Opens the VL's Single Line Diagram overlay (the same entry point as the `📄 SLD` button / `onVlOpen`). |
 

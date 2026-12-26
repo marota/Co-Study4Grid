@@ -669,6 +669,24 @@ class TestBuildHalfOpenReactive:
         assert "connected" not in out and "C" not in out
         assert "fully_open" not in out and "O" not in out
 
+    def test_same_answer_as_reading_every_branch(self):
+        rng = np.random.default_rng(0)
+        ends = rng.random((400, 2)) < 0.8
+        net = self._net({
+            f"L{i}": {"name": f"N{i}" if i % 7 else np.nan, "connected1": a, "connected2": b,
+                      "q1": float(rng.normal()) if i % 11 else np.nan, "q2": float(rng.normal())}
+            for i, (a, b) in enumerate(ends.tolist())
+        })
+        expected = {}
+        for eid, row in net.get_lines().iterrows():
+            if row["connected1"] != row["connected2"]:
+                q = abs(row["q1"] if row["connected1"] else row["q2"])
+                expected[eid] = 0.0 if np.isnan(q) else q
+                if isinstance(row["name"], str):
+                    expected[row["name"]] = expected[eid]
+        assert expected
+        assert build_half_open_reactive(net) == expected
+
     def test_transformers_included(self):
         net = self._net(
             {"L1": {"name": "L1", "connected1": True, "connected2": True, "q1": 1.0, "q2": 1.0}},

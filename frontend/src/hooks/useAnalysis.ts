@@ -10,6 +10,35 @@ import type { ActionDetail, AnalysisResult, TabId } from '../types';
 import { interactionLogger } from '../utils/interactionLogger';
 import { parseNdjsonStream } from '../utils/ndjsonStream';
 import { notifications, notifyError, notifyInfo } from '../utils/notifications';
+import {
+  mergeDisplayedSuggestions, settleDisplayedSuggestions, stampSuggestions, type AssessmentProgress,
+} from '../utils/suggestionMerge';
+
+/** An `action` event of step 2: an action was assessed. The `result` event
+ *  carries its card again, possibly completed. */
+interface ActionEvent {
+  action_id: string;
+  action: ActionDetail;
+  done: number;
+  total: number;
+  lines_overloaded: string[];
+  active_model: string;
+}
+
+/** The suggestions of the analysis under way. */
+interface SuggestionRun {
+  /** What "Show prioritized actions" displays now: the cards received so far,
+   *  then the whole result. `null` when there is nothing to display. */
+  latest: AnalysisResult | null;
+  /** Set once displayed, the next cards joining them on their own: the
+   *  selection at that time, and the actions on display before them. */
+  displayed: { selectedActionIds: ReadonlySet<string>; before: Record<string, ActionDetail> } | null;
+  markSuggested: (ids: string[]) => void;
+}
+
+const cancelledMessage = (run: SuggestionRun): string => (run.displayed
+  ? `Analysis cancelled. Suggested actions kept: ${Object.keys(run.latest?.actions ?? {}).length}.`
+  : 'Analysis cancelled.');
 
 export interface AnalysisState {
   result: AnalysisResult | null;
@@ -18,6 +47,8 @@ export interface AnalysisState {
   setPendingAnalysisResult: (v: AnalysisResult | null) => void;
   analysisLoading: boolean;
   setAnalysisLoading: (v: boolean) => void;
+  /** The actions step 2 has assessed so far; `null` outside of a run. */
+  assessment: AssessmentProgress | null;
   /** Raise an auto-dismissing info toast (`''` clears the info channel). */
   setInfoMessage: (v: string) => void;
   /** Raise a sticky error toast (`''` clears the error channel). */
@@ -64,6 +95,9 @@ export interface AnalysisState {
   /** Abort the in-flight analysis run (step 1 request, step 2 fetch, and
    *  the NDJSON stream). No-op when nothing is running. */
   cancelAnalysis: () => void;
+  /** The contingency or the study changes: the run under way, if any, is no
+   *  longer about what is on screen. Aborted without a word. */
+  abandonAnalysis: () => void;
 }
 
 export function useAnalysis(): AnalysisState {
@@ -73,6 +107,8 @@ export function useAnalysis(): AnalysisState {
 
   const [pendingAnalysisResult, setPendingAnalysisResult] = useState<AnalysisResult | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [assessment, setAssessment] = useState<AssessmentProgress | null>(null);
+  const runRef = useRef<SuggestionRun | null>(null);
 
   // Errors / info route through the shared notification store (D5) rather
   // than local `error` / `infoMessage` string state with a bespoke 3s
@@ -112,6 +148,10 @@ export function useAnalysis(): AnalysisState {
     }
     abortRef.current?.abort();
   }, []);
+  const abandonAnalysis = useCallback(() => {
+    runRef.current = null;
+    abortRef.current?.abort();
+  }, []);
 
   const handleRunAnalysis = useCallback(async (
     selectedContingency: string[],
@@ -128,6 +168,12 @@ export function useAnalysis(): AnalysisState {
     // Fresh AbortController for this run; `cancelAnalysis()` aborts it.
     const controller = new AbortController();
     abortRef.current = controller;
+    const run: SuggestionRun = {
+      latest: null,
+      displayed: null,
+      markSuggested: ids => setSuggestedByRecommenderIds(prev => new Set([...prev, ...ids])),
+    };
+    runRef.current = run;
 
     const step1CorrId = interactionLogger.record('analysis_step1_started', { element: selectedContingency.join('+') });
     const step1StartTs = new Date().toISOString();
@@ -236,35 +282,52 @@ export function useAnalysis(): AnalysisState {
           if (setActiveTab) {
             setActiveTab('overflow');
           }
-        } else if (event.type === 'result') {
-          const actionsWithFlags = { ...event.actions };
-          // Provenance for recommender-produced actions: the model
-          // the backend actually ran (echoed as `active_model` on
-          // the result event). Preserve an existing `origin` so a
-          // "first guess" the operator added before analysis keeps
-          // its `"user"` provenance even when the model re-emits
-          // the same id. The overflow analysis's card comes stamped
-          // `overflow_analysis` by the backend.
-          const resultModel: string = event.active_model || 'expert';
-          for (const id in actionsWithFlags) {
-            const existing = (prevResultRef.current?.actions?.[id] || {}) as Partial<ActionDetail>;
-            actionsWithFlags[id] = {
-              ...actionsWithFlags[id],
-              is_manual: false,
-              origin: existing.origin ?? actionsWithFlags[id].origin ?? resultModel,
-              is_islanded: existing.is_islanded ?? actionsWithFlags[id].is_islanded,
-              estimated_max_rho: existing.estimated_max_rho ?? actionsWithFlags[id].max_rho,
-              estimated_max_rho_line: existing.estimated_max_rho_line ?? actionsWithFlags[id].max_rho_line,
-            };
+        } else if (event.type === 'action') {
+          const step = raw as ActionEvent;
+          const card = stampSuggestions(
+            { [step.action_id]: step.action }, prevResultRef.current?.actions, step.active_model);
+          const partial = {
+            lines_overloaded: step.lines_overloaded,
+            active_model: step.active_model,
+            action_scores: {},
+            combined_actions: {},
+          };
+          run.latest = { ...partial, actions: { ...run.latest?.actions, ...card } } as AnalysisResult;
+          const { displayed } = run;
+          if (displayed) {
+            run.markSuggested([step.action_id]);
+            setResult(prev => {
+              const joined = mergeDisplayedSuggestions(
+                prev, { ...partial, actions: card } as AnalysisResult, displayed.selectedActionIds);
+              return { ...joined, actions: { ...prev?.actions, ...joined.actions } };
+            });
           }
-          setSuggestedByRecommenderIds(prev => new Set([...prev, ...Object.keys(actionsWithFlags)]));
+          setAssessment({
+            done: step.done, total: step.total,
+            ready: Object.keys(run.latest.actions).length, displayed: !!displayed,
+          });
+        } else if (event.type === 'result') {
+          const { displayed } = run;
+          const shown = run.latest?.actions ?? {};
+          const actionsWithFlags = stampSuggestions(
+            event.actions ?? {},
+            displayed ? displayed.before : prevResultRef.current?.actions,
+            event.active_model || 'expert');
+          run.markSuggested(Object.keys(actionsWithFlags));
           step2Result = { ...event, action_ids: Object.keys(actionsWithFlags) };
           const wallClockTime = (performance.now() - wallClockStart) / 1000;
-          setPendingAnalysisResult({
+          const complete: AnalysisResult = {
             ...(event as AnalysisResult),
             actions: actionsWithFlags,
             wall_clock_time: wallClockTime,
-          });
+          };
+          run.latest = complete;
+          if (displayed) {
+            setResult(prev => settleDisplayedSuggestions(
+              prev, complete, shown, displayed.before, displayed.selectedActionIds));
+          } else {
+            setPendingAnalysisResult(complete);
+          }
           if (event.message) setInfoMessage(event.message);
         } else if (event.type === 'error') {
           setError('Analysis failed: ' + event.message);
@@ -273,7 +336,7 @@ export function useAnalysis(): AnalysisState {
       // The operator cancelled mid-stream: don't record a normal
       // completion — surface the cancellation instead.
       if (controller.signal.aborted) {
-        setInfoMessage('Analysis cancelled.');
+        if (runRef.current === run) setInfoMessage(cancelledMessage(run));
         return;
       }
       // Replay contract (docs/features/interaction-logging.md).
@@ -290,13 +353,15 @@ export function useAnalysis(): AnalysisState {
       // An abort (step-1 request / step-2 fetch) surfaces as a rejection;
       // it's a cancellation, not a failure.
       if (controller.signal.aborted) {
-        setInfoMessage('Analysis cancelled.');
+        if (runRef.current === run) setInfoMessage(cancelledMessage(run));
       } else {
         const message = err instanceof Error ? err.message : 'An error occurred during analysis.';
         setError(message);
       }
     } finally {
       setAnalysisLoading(false);
+      // The cards that never made it to a result are gone, unless displayed.
+      setAssessment(null);
       if (abortRef.current === controller) abortRef.current = null;
     }
   }, [selectedOverloads, monitorDeselected, additionalLinesToCut, setError, setInfoMessage]);
@@ -319,57 +384,27 @@ export function useAnalysis(): AnalysisState {
   }, []);
 
   const handleDisplayPrioritizedActions = useCallback((selectedActionIds: Set<string>, setActiveTab?: (tab: TabId) => void) => {
-    if (!pendingAnalysisResult) return;
+    // During the run, the cards received so far — read from the run itself:
+    // one more may have come since this button was drawn.
+    const run = assessment ? runRef.current : null;
+    const incoming = pendingAnalysisResult ?? run?.latest;
+    if (!incoming) return;
     // Replay contract (docs/features/interaction-logging.md): { n_actions: number }.
     interactionLogger.record('prioritized_actions_displayed', {
-      n_actions: Object.keys(pendingAnalysisResult.actions).length,
+      n_actions: Object.keys(incoming.actions).length,
     });
     // Auto-switch to Overflow Analysis & Actions so the operator sees the
     // actions pinned on the network (its Geo view) right after pressing
     // the button.
     setActiveTab?.('overflow');
-    setResult(prev => {
-      // Preserve manually-added ("first guess") actions across the
-      // analysis display step. We select them by the `is_manual`
-      // flag rather than by `selectedActionIds` so a manual action
-      // is kept even if the `selectedActionIds` set has been
-      // trimmed by resetForAnalysisRun — mirrors the standalone
-      // interface's handleDisplayPrioritizedActions behavior.
-      const manualActionsData: Record<string, ActionDetail> = {};
-      if (prev?.actions) {
-        for (const [id, data] of Object.entries(prev.actions)) {
-          if (data.is_manual || selectedActionIds.has(id)) {
-            manualActionsData[id] = { ...data, is_manual: true };
-          }
-        }
-      }
-
-      const mergedActions = { ...pendingAnalysisResult.actions };
-      for (const [id, data] of Object.entries(mergedActions)) {
-        const existing = (prev?.actions?.[id] || {}) as Partial<ActionDetail>;
-        mergedActions[id] = {
-          ...data,
-          is_islanded: existing.is_islanded ?? data.is_islanded,
-          estimated_max_rho: existing.estimated_max_rho ?? data.estimated_max_rho,
-          estimated_max_rho_line: existing.estimated_max_rho_line ?? data.estimated_max_rho_line,
-          // Provenance: prefer the pre-display value (a "first guess"
-          // the operator added before analysis stays `"user"`), else
-          // the model-stamped origin from the step-2 stream loop.
-          origin: existing.origin ?? data.origin,
-        };
-      }
-
-      return {
-        ...prev,
-        ...pendingAnalysisResult,
-        // Manual entries win over their analysis-suggested twins so
-        // the user's "first guess" keeps its is_manual flag and its
-        // variant diagram stays pinned to the Selected bucket.
-        actions: { ...mergedActions, ...manualActionsData },
-      };
-    });
+    if (run) {
+      run.displayed = { selectedActionIds, before: prevResultRef.current?.actions ?? {} };
+      run.markSuggested(Object.keys(incoming.actions));
+      setAssessment(prev => prev && { ...prev, displayed: true });
+    }
+    setResult(prev => mergeDisplayedSuggestions(prev, incoming, selectedActionIds));
     setPendingAnalysisResult(null);
-  }, [pendingAnalysisResult]);
+  }, [pendingAnalysisResult, assessment]);
 
   const handleToggleOverload = useCallback((overload: string) => {
     // Replay contract (docs/features/interaction-logging.md):
@@ -392,6 +427,7 @@ export function useAnalysis(): AnalysisState {
     result, setResult,
     pendingAnalysisResult, setPendingAnalysisResult,
     analysisLoading, setAnalysisLoading,
+    assessment,
     setInfoMessage,
     setError,
     selectedOverloads, setSelectedOverloads,
@@ -404,11 +440,12 @@ export function useAnalysis(): AnalysisState {
     handleDisplayPrioritizedActions,
     handleToggleOverload,
     cancelAnalysis,
+    abandonAnalysis,
   }), [
-    result, pendingAnalysisResult, analysisLoading, setInfoMessage, setError,
+    result, pendingAnalysisResult, analysisLoading, assessment, setInfoMessage, setError,
     selectedOverloads, monitorDeselected, additionalLinesToCut,
     committedAdditionalLinesToCut,
     handleRunAnalysis, handleDisplayPrioritizedActions, handleToggleOverload,
-    handleToggleAdditionalLineToCut, cancelAnalysis,
+    handleToggleAdditionalLineToCut, cancelAnalysis, abandonAnalysis,
   ]);
 }

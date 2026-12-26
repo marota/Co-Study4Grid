@@ -7,22 +7,21 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
-    ContextCapacitySource, ContextFiliere, ContextMapData, ContextMapHighlight, ContextMapSites, ContextVoltage, ViewBox,
+    ContextCapacitySource, ContextFiliere, ContextMapData, ContextMapElement, ContextMapHighlight, ContextMapSites,
+    ContextVoltage, ViewBox,
 } from '../types';
 import type { ContextMapState } from '../hooks/useContextMap';
 import { colors, contextFiliereColors, contextMapPalette as P, radius, space, text } from '../styles/tokens';
 import {
-    drawnUnits, formatMw, highlightBox, productionMix, renderScale, siteLoad, soloFiliere, toggleFiliere, unitFilieres,
+    FILIERE_LABELS, drawnUnits, formatMw, frameView, highlightBox, productionMix, renderScale, siteLoad, soloFiliere,
+    toggleFiliere, unitFilieres,
 } from '../utils/contextMapGeometry';
+import { getDiagramOccluder, visibleBand } from '../utils/diagramOcclusion';
 import ContextMapLayers, { type ContextHover } from './ContextMapLayers';
 import { interactionLogger } from '../utils/interactionLogger';
 import { useClickOrDoubleClick } from '../hooks/useClickOrDoubleClick';
 import ZoomControls from './ZoomControls';
 
-const FILIERE_LABELS: Record<ContextFiliere, string> = {
-    nuclear: 'Nuclear', gas: 'Gas', coal: 'Coal', oil: 'Oil', hydro: 'Hydro', wind: 'Wind',
-    solar: 'Solar', biomass: 'Bioenergy', storage: 'Storage (pumping)', other: 'Other',
-};
 const FILIERES = Object.keys(contextFiliereColors) as ContextFiliere[];
 /** How the operator changed the legend's filter on the units, as the interaction log names it. */
 type FilterGesture = 'toggle' | 'solo' | 'select_all' | 'unselect_all' | 'min_load';
@@ -642,6 +641,27 @@ const HighlightLegend: React.FC<{ highlights: ContextMapHighlight[]; onFocus: ()
     );
 };
 
+/** The element the tab's table asked for, by name — its mark on the map has
+ *  none — until the operator is done with it. */
+const LocatedLegend: React.FC<{ element: ContextMapElement; onClear: () => void }> = ({ element, onClear }) => {
+    const placed = !!element.points?.length || element.zone_points.some(p => p);
+    return (
+        <div data-testid="context-map-located-legend" style={{
+            ...panel, width: SUMMARY_WIDTH, boxSizing: 'border-box', display: 'flex', alignItems: 'baseline', gap: space[1],
+        }}>
+            <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }} title={element.id}>
+                <Swatch color={colors.brand} ring /><b>From the table</b>: {element.name}
+                {!placed && <span style={{ color: colors.textSecondary }}> — not placed on the map</span>}
+            </span>
+            <button type="button" data-testid="context-map-located-clear" onClick={onClear}
+                aria-label="Remove the mark" title="Remove the mark"
+                style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontSize: text.md, lineHeight: 1, color: colors.textTertiary }}>
+                &times;
+            </button>
+        </div>
+    );
+};
+
 /**
  * The Context tab: the Carte-Front situation map of the loaded study —
  * zones with their production mix and consumption, transfers between
@@ -650,7 +670,7 @@ const HighlightLegend: React.FC<{ highlights: ContextMapHighlight[]; onFocus: ()
  * reset.
  */
 const ContextMapView: React.FC<ContextMapViewProps> = ({ state }) => {
-    const { data, loading, error, highlights } = state;
+    const { data, loading, error, highlights, located, locate } = state;
     const svgRef = useRef<SVGSVGElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const base = useMemo<ViewBox | null>(() => {
@@ -821,14 +841,23 @@ const ContextMapView: React.FC<ContextMapViewProps> = ({ state }) => {
         setDragging(false);
     };
 
-    // Frame the studied elements, at least a few regions wide for context.
-    const focusHighlights = useCallback(() => {
-        const box = data ? highlightBox(data, highlights) : null;
-        if (!box || !base) return;
-        const w = Math.max(box.w, box.h * (base.w / base.h), base.w * FOCUS_MIN_SHARE) * FOCUS_PAD;
-        const h = w * (base.h / base.w);
-        setViewBox({ x: box.x + box.w / 2 - w / 2, y: box.y + box.h / 2 - h / 2, w, h });
-    }, [data, highlights, base]);
+    // Frame elements, at least a few regions wide for context, where no
+    // floating table covers the map.
+    const frame = useCallback((elements: readonly Pick<ContextMapHighlight, 'element'>[]) => {
+        const box = data ? highlightBox(data, elements) : null;
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!box || !base || !rect) return;
+        setViewBox(frameView(box, base, rect, visibleBand(rect, getDiagramOccluder()), FOCUS_MIN_SHARE, FOCUS_PAD));
+    }, [data, base]);
+    const focusHighlights = useCallback(() => frame(highlights), [frame, highlights]);
+
+    // A row of the tab's table: its element comes into view, and stays there
+    // whatever the contingency's overloads do next.
+    useEffect(() => {
+        if (!located) return;
+        movedRef.current = true;
+        frame([located]);
+    }, [located, frame]);
 
     // A contingency opens framed — itself, then with its overloads once the
     // N-1 result names them — unless the operator has moved the map since.
@@ -879,7 +908,7 @@ const ContextMapView: React.FC<ContextMapViewProps> = ({ state }) => {
                 <ContextMapLayers data={data} nuclear={drawn?.nuclear} sites={drawn?.sites}
                     showConsignations={showConsignations}
                     network={network} showNetwork={showNetwork} zoom={base ? vb.w / base.w : 1}
-                    highlights={highlights} onHover={onHover} />
+                    highlights={highlights} located={located?.element} onHover={onHover} />
             </svg>
             {/* Top-left: the situation first, then the studied elements. */}
             <div style={{
@@ -892,6 +921,7 @@ const ContextMapView: React.FC<ContextMapViewProps> = ({ state }) => {
                     focusHighlights();
                     logViewSoon('focus_highlights');
                 }} />
+                {located && <LocatedLegend element={located.element} onClear={() => locate(null)} />}
             </div>
             {/* Bottom-left: the zoom row, as on the network diagrams. */}
             <div style={{ position: 'absolute', left: space[3], bottom: space[3], zIndex: 20 }}>

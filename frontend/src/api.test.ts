@@ -300,6 +300,7 @@ describe('api client', () => {
                             all_overloads: ['LINE_A', 'LINE_B'],
                             monitor_deselected: true,
                             additional_lines_to_cut: [],
+                            stream_actions: true,
                         }),
                     },
                 );

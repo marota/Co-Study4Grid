@@ -5,14 +5,15 @@
 # SPDX-License-Identifier: MPL-2.0
 # This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface to help solve contigencies for a grid state under study.
 
-"""The branch table of an action — the action card's *Table*.
+"""Every branch of a state — the *Flows* view of the tables.
 
 Every branch of the network — lines, 2-winding transformers (phase
 shifters told apart), 3-winding transformers, tie lines, boundary
-(dangling) lines and HVDC lines — with its active flow and its loading
-before the action (the contingency state, N-1) and after it, and their
-changes; and where its two ends are: voltage level, nominal voltage, region
-and country (the Context tab's zoning).
+(dangling) lines and HVDC lines — with its active flow and its loading in
+the state and, beside it, in the state it is compared with (N for the
+contingency, the contingency for an action) and their changes; and where its
+two ends are: voltage level, nominal voltage, region and country (the
+Context tab's zoning).
 
 Conventions, those of the diagrams:
 
@@ -26,8 +27,8 @@ Conventions, those of the diagrams:
   (:func:`~expert_backend.services.diagram.overloads.get_branch_loading`),
   ``None`` without a limit; its change is in percentage points.
 
-The rows are read from two states (:func:`read_branch_states`) and joined
-here (:func:`build_branch_rows`), pure: the mixin positions the variants.
+The states are read by :func:`read_branch_states` and joined by
+:func:`build_branch_rows`, pure: the mixin positions the variants.
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ import pandas as pd
 
 from expert_backend.services.diagram.deltas import terminal_aware_delta
 from expert_backend.services.diagram.overloads import get_branch_loading, max_loading, side_limits
+from expert_backend.services.state_tables.places import TableMeta
 
 _STATE_COLUMNS = ["voltage_level1_id", "voltage_level2_id", "p1", "connected1", "connected2"]
 _SIDES = ("ONE", "TWO", "THREE")
@@ -66,21 +68,6 @@ class BranchState:
     names: dict[str, str] = field(default_factory=dict)
     #: A boundary (dangling) line's far end: its pairing key / X-node.
     boundary: dict[str, str] = field(default_factory=dict)
-
-
-@dataclass
-class BranchMeta:
-    """What names and places a branch's ends — the network's, not a state's."""
-
-    names: dict[str, str] = field(default_factory=dict)
-    vl_names: dict[str, str] = field(default_factory=dict)
-    nominal_kv: dict[str, float] = field(default_factory=dict)
-    #: Voltage level → RTE region (only on the region mesh).
-    vl_region: dict[str, str] = field(default_factory=dict)
-    #: Voltage level → ISO country code.
-    vl_country: dict[str, str] = field(default_factory=dict)
-    #: ISO code → country name, for the codes ``vl_country`` uses.
-    country_names: dict[str, str] = field(default_factory=dict)
 
 
 def _status(*connected: Any) -> str:
@@ -242,109 +229,48 @@ def _rounded(value: float | None) -> float | None:
     return None if value is None else round(float(value), 1)
 
 
-def _place(meta: BranchMeta, vl: str) -> dict[str, Any]:
-    return {
-        "vl_name": meta.vl_names.get(vl) or vl,
-        "kv": meta.nominal_kv.get(vl),
-        "region": meta.vl_region.get(vl),
-        "country": meta.vl_country.get(vl),
-    }
-
-
-def _ends(after: BranchState, meta: BranchMeta, bid: str) -> dict[str, Any]:
+def _ends(after: BranchState, meta: TableMeta, bid: str) -> dict[str, Any]:
     """The row's end columns. A boundary line's end 2 is its X-node, at its
     end 1's voltage; a 3-winding transformer's third leg rides on end 2."""
-    end1 = _place(meta, after.vl1[bid])
+    ends = meta.ends(after.vl1[bid], after.vl2[bid])
     if bid in after.boundary or after.kind[bid] == "dangling":
         point = after.boundary.get(bid)
-        end2 = {"vl_name": f"Boundary {point}" if point else "Boundary", "kv": end1["kv"],
-                "region": None, "country": None}
-    else:
-        end2 = _place(meta, after.vl2[bid])
-    ends = {
-        "vl1": after.vl1[bid], "vl2": after.vl2[bid],
-        "vl1_name": end1["vl_name"], "vl2_name": end2["vl_name"],
-        "kv1": end1["kv"], "kv2": end2["kv"],
-        "region1": end1["region"], "region2": end2["region"],
-        "country1": end1["country"], "country2": end2["country"],
-    }
+        ends.update({"vl2_name": f"Boundary {point}" if point else "Boundary", "kv2": ends["kv1"]})
     if bid in after.vl3:
-        end3 = _place(meta, after.vl3[bid])
+        end3 = meta.place(after.vl3[bid])
         ends.update({"vl3": after.vl3[bid], "vl3_name": end3["vl_name"], "kv3": end3["kv"]})
     return ends
 
 
-def build_branch_rows(before: BranchState, after: BranchState, meta: BranchMeta) -> list[dict]:
-    """One row per branch of ``after`` (the action's state), joined with
-    ``before`` (the contingency state) — see the module for the conventions.
+def build_branch_rows(before: BranchState | None, after: BranchState, meta: TableMeta) -> list[dict]:
+    """One row per branch of ``after``, joined with ``before`` — see the
+    module for the conventions.
 
-    A branch the before state misses reads a flow of 0 and no loading.
+    Without a state to compare with (``before`` ``None``: the N table) the
+    ``before`` and ``delta`` columns are ``None``. A branch the before state
+    misses reads a flow of 0 and no loading there.
     """
     rows: list[dict] = []
     for bid, kind in after.kind.items():
-        p_before, p_after = before.p1.get(bid, 0.0), after.p1[bid]
-        delta, _ = terminal_aware_delta(p_after, p_before)
-        l_before, l_after = before.loading.get(bid), after.loading.get(bid)
-        rows.append({
+        p_after, l_after = after.p1[bid], after.loading.get(bid)
+        row = {
             "id": bid,
             "name": meta.names.get(bid) or after.names.get(bid) or bid,
             "kind": kind,
             **_ends(after, meta, bid),
-            "p_before": _rounded(p_before), "p_after": _rounded(p_after), "p_delta": _rounded(delta),
-            "loading_before": _rounded(l_before), "loading_after": _rounded(l_after),
-            "loading_delta": (_rounded(l_after - l_before)
-                              if l_before is not None and l_after is not None else None),
-            "status_before": before.status.get(bid, "closed"),
-            "status_after": after.status[bid],
-        })
+            "p_before": None, "p_after": _rounded(p_after), "p_delta": None,
+            "loading_before": None, "loading_after": _rounded(l_after), "loading_delta": None,
+            "status_before": None, "status_after": after.status[bid],
+        }
+        if before is not None:
+            p_before, l_before = before.p1.get(bid, 0.0), before.loading.get(bid)
+            delta, _ = terminal_aware_delta(p_after, p_before)
+            row.update({
+                "p_before": _rounded(p_before), "p_delta": _rounded(delta),
+                "loading_before": _rounded(l_before),
+                "loading_delta": (_rounded(l_after - l_before)
+                                  if l_before is not None and l_after is not None else None),
+                "status_before": before.status.get(bid, "closed"),
+            })
+        rows.append(row)
     return rows
-
-
-def zone_places(zoning: Any, country_name: Any) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
-    """``(vl_region, vl_country, country_names)`` of the Context tab's
-    ``zoning`` (``context_map.aggregate.Zoning``): a voltage level's region
-    when its zone is one (the RTE-region mesh), its country always —
-    ``country_name``: ISO code → name, or ``None``."""
-    vl_region: dict[str, str] = {}
-    vl_country: dict[str, str] = {}
-    for vl, zone in zoning.vl_zone.items():
-        if zoning.kind(zone) == "region":
-            vl_region[vl] = zone.title()
-        country = zoning.zone_country.get(zone)
-        if country:
-            vl_country[vl] = country
-    names = {code: country_name(code) or code for code in set(vl_country.values())}
-    return vl_region, vl_country, names
-
-
-def study_branch_meta() -> tuple[BranchMeta, str | None]:
-    """The loaded study's :class:`BranchMeta` and the Context tab's zone mesh
-    (``region`` / ``country``, ``None`` without a zoning). Each part is read
-    on its own: one missing (no network loaded in the network service — the
-    unit tests — or no Context map) leaves its columns empty, never the table."""
-    import logging
-
-    from expert_backend.services.network_service import network_service
-
-    logger = logging.getLogger(__name__)
-    meta = BranchMeta()
-    mesh: str | None = None
-    try:
-        meta.names = network_service.get_display_names()
-        meta.vl_names = network_service.voltage_level_namer().as_dict()
-        meta.nominal_kv = network_service.get_nominal_voltages()
-    except Exception as e:
-        logger.debug("Branch table: network names unavailable: %s", e)
-    try:
-        from expert_backend.services.context_map import context_map_service
-        from expert_backend.services.context_map.geography import load_basemap
-
-        cmap = context_map_service.get_map()
-        if cmap is not None:
-            basemap = load_basemap()
-            meta.vl_region, meta.vl_country, meta.country_names = zone_places(
-                cmap.zoning, lambda code: (basemap.get(code) or {}).get("name"))
-            mesh = cmap.zoning.mesh
-    except Exception as e:
-        logger.debug("Branch table: zones unavailable: %s", e)
-    return meta, mesh

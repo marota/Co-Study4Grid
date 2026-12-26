@@ -330,154 +330,27 @@ diagram tab.
 Code: `components/ActionComparisonModal.tsx` (the modal, owned by
 `ActionFeed`), `utils/actionComparison.ts` (the rows and their order, pure).
 
-## The Table — every branch, before and after the action
+## The Table — every flow and every injection, before and after the action
 
 **Table** — the ranked-bars pictogram first in the card's rail, before the
 star and the cross — opens the detail behind the card's figures: **every
 branch of the network**, its active flow and its loading in the
 contingency state (N-1) and after the action, and their changes — the
-largest loading changes first, whatever their sign. Like the star and the
-cross it shows on the card under the pointer and on the card on view,
-named by its tooltip. (It sat first at the end of the max-loading row:
-wrapping under a full row, it cut the outcome summary in two, so it moved
-up to the card's actions.)
+largest loading changes first, whatever their sign — and, on its
+*Injections* view, **every production and consumption** the same way. Like
+the star and the cross it shows on the card under the pointer and on the
+card on view, named by its tooltip. (It sat first at the end of the
+max-loading row: wrapping under a full row, it cut the outcome summary in
+two, so it moved up to the card's actions.)
 
-**A table window, the network in sight** ([`table-windows.md`](table-windows.md)).
-With the Settings' *Tables beside the app* (on by default) the table
-opens in a browser window of its own beside the app: in the part of its
-screen the app's window leaves free (a large screen, the app not
-maximised), else filling another screen when there is one. Else it floats, non-modal, over the network
-visualisation — its whole height under the tab bar, the feed beside it in
-sight; its title bar moves it, its corner resizes it, it reopens where it
-was left, and **⧉ Own window** / **⇲ Back into the app** move it out and
-back without re-reading it. Closing its own window closes the table.
-
-**It follows the cards; the operator closes it.** The Table pictogram
-opens it on its card's action and views that action (unless it is already
-on view), so the table and the diagram beside it show the same state.
-While open, the table follows the card on view: clicking another card
-shows that action's table — the last rows stay, dimmed under *Reading the
-flows of the action now on view…*, until the new ones arrive. With no card
-on view it keeps the last action. A re-simulated action is read again.
-Only its ✕ (or its own window closed) closes it — not Escape, not a click
-elsewhere — and it closes by itself only when its action leaves the feed
-(a new contingency, a new analysis).
-
-**A row zooms the diagram on its branch.** A click anywhere on a row
-zooms the action's diagram on that branch — the card's own link to its
-most loaded lines (`onAssetClick(action, branch, 'action')`) — and the row
-stays marked; the table stays open. The name is a button too, the
-keyboard's way in. While the table floats, every zoom on an element
-(`useDiagrams.zoomToElement`: a row, a card's line, the Inspect field)
-frames it in the part of the diagram the panel leaves in sight — the
-largest strip above, below or beside it (`utils/diagramOcclusion.ts`; the
-panel publishes its rectangle while it floats) — not under the panel;
-without the panel, or in its own window, the zoom is unchanged.
-
-**A substation opens its single-line diagram.** A substation's name, in
-the End 1 / End 2 columns, is a link (dotted underline under the pointer):
-a click opens that voltage level's SLD on its **Action** tab — the state
-after the action — through the card's location chips' own handler
-(`onVlDoubleClick(action, voltage level, 'action')`), instead of the row's
-zoom. A 3-winding transformer's end 2 holds two links; a boundary has no
-voltage level, so none. The SLD overlay and the floating table each come
-in front when touched: an SLD opened (from the table or elsewhere) rises
-above the table (`SLD_ABOVE_TABLE_Z`), a click on the table brings it back
-above (`utils/diagramOcclusion.ts`, `bringToFront`).
-
-**Every kind of branch.** The backend reads lines, 2-winding transformers
-— phase shifters (with a phase tap changer) told apart —, 3-winding
-transformers (one row, the third leg on end 2), tie lines (one row for
-their two paired boundary lines), unpaired boundary (dangling) lines —
-end 2 is the boundary, often the border with a neighbouring grid — and
-HVDC lines between their converter stations (no current limit, so no
-loading). On the project's grids: fr225_400 1 861 lines + 129
-transformers; the RTE7000 grids add their phase shifters and 35 boundary
-lines; a real RTE snapshot its 51 phase shifters and 6 HVDC lines.
-
-| Column | Reads |
-|---|---|
-| Branch | its display name (`branch_names`, else the network's own), the id on hover; a chip when the action changes its state — *opened*, *closed*, *open one end* — or for the *contingency* and a branch *out* in both states |
-| Type | `Line`, `TR`, `PST`, `3W`, `Tie`, `Bnd` (boundary line), `HVDC` — the kind in full on hover |
-| kV | the nominal voltage of its ends, `400/225` for a transformer, `400/225/63` for a 3-winding one |
-| End 1 / End 2 — Substation, Region, Ctry | each end's voltage level (display name, id on hover), its RTE region and its country (name on hover) — the Context tab's zoning. *Region* only on the region mesh (a French grid with `regionCvg`, or the regions `context_map/regions` infers for a France-only PyPSA grid), *Ctry* only when the grid spans two countries or more. A 3-winding transformer's end 2 reads both other legs (`B · C`); a boundary line's, `Boundary <X-node>` |
-| Active flow (MW) — N-1, After, Δ | the active power at end 1, its direction by an arrow (→ from end 1 to end 2, ← back), `⇄` when the action reverses it; Δ is the diagrams' Impacts change (terminal-aware: positive, the flow grows in its main direction — a reversal changes by the sum of both) |
-| Loading — N-1, After, Δ pt | the larger end's loading, % of its permanent limit, tinted as the card's (above the monitoring factor red, within 5 % of it orange); `—` without a limit; Δ in percentage points |
-
-Each Δ carries a data bar in the left part of its cell, tinted by its sign
-(the Impacts orange for a rise, its blue for a drop) and scaled on the whole
-grid's largest change, so the bars read alike whatever the filters.
-
-**How many rows.** The toolbar above the table says it first:
-`1,990 branches`, and once the filters keep some only `11 of 1,990
-branches`, tinted — followed by the rows shown by kind (`9 lines · 2
-transformers`) and the sort (`sorted by |Δ loading| ▼`).
-
-**Filters — under each column's header.** The header's last row holds
-each column's own filter, right under its name, so a filter always says
-which values it reads:
-
-| Under | Filter |
-|---|---|
-| Branch | text: every word typed must be in the branch's name or id (accents aside) — the focus is there when the table opens |
-| Type | the kinds picked |
-| kV | the voltages picked: a branch with an end at one stays (a 3-winding transformer's three) |
-| Substation (end 1, end 2) | text, on that end's voltage-level name or id (end 2: the third leg too) |
-| Region, Ctry (end 1, end 2) | the values picked, on that end: the picker lists that column's own values |
-| each figure | a threshold: `50` keeps 50 or more either way (an amplitude), `+5` 5 or more (a rise, or a flow from end 1 to end 2), `-5` -5 or less, `<20` under 20 either way; a decimal comma reads as a point, an invalid entry is outlined red and filters nothing, a row without the figure fails it |
-
-A picker (`ColumnPicker`) is a compact button — `All`, the value picked,
-`2 picked` — over a menu of the column's values, a checkbox each with its
-count, that stays open while several are picked (a search past eight
-values, *Show all* to clear); Escape or a click elsewhere closes it. Plain
-app CSS, so it works the same in the table's own window. A filter in use
-is tinted. The toolbar carries what belongs to no single column: **End
-filters match either end** — end 1 / end 2 is only the branch's own
-orientation, so with it an end's filter (substation, region, country)
-keeps a branch when either end matches, whichever end's column it is set
-under, and its picker then lists both ends' values; **Cross-border only**
-(multi-country grids: the two ends in different countries); *N filters
-on*, **Reset filters** and **Export CSV**. **The filters outlive the
-table** (`useBranchTable`, in `ActionFeed`): going through several actions
-keeps the same view of the grid.
-
-**Sort.** A header sorts by its column: the first click on a figure puts
-the largest first (flows and changes by their amplitude, loadings by
-value), on a text A → Z; a second click flips it. Rows without the figure
-stay last either way; the larger loading change, then the larger flow
-change, break a tie. Each opening starts on *Δ pt*, largest first.
-
-**Scale.** The body draws only the rows in sight (fixed-height rows, two
-spacers; the rows' drawn height is measured so the window never drifts,
-and re-measured when the panel or its window is resized): a European
-grid's tens of thousands of branches scroll as smoothly as fr225_400's
-1 990. **Export CSV** downloads the rows shown (RFC 4180, flows signed from
-end 1 to end 2, every column the table shows plus the ids, the third leg's
-too). A load flow that did not converge after the action is said above the
-table; an action whose simulated state the backend no longer holds (a
-reloaded session) asks to open its card first, with **Retry**.
-
-The table opens with the focus in the branch filter (not when it follows
-the cards). It records `branch_table_opened`, `branch_table_action_changed`
-(following), `branch_table_detached` / `branch_table_attached`,
-`branch_table_sorted`, `branch_table_filtered` (the whole filter state,
-once the typing pauses), `branch_table_exported` and `branch_table_closed`;
-a row's zoom is the card's `asset_clicked`
-([`interaction-logging.md`](interaction-logging.md)).
-
-Data: `POST /api/action-branch-table` (`DiagramMixin.get_action_branch_table`,
-`services/diagram/branch_table.py`) reads both states under the network
-lock — the action's variant, then the contingency variant — and restores
-each; the names come from the network service, the zones from the Context
-tab's map. ~0.1–0.3 s and ~0.9 MB (before gzip) on fr225_400, 0.3 s to read
-the 11 232 branches of a real RTE snapshot.
-
-Code: `components/BranchTablePanel.tsx` (the floating panel, owned by
-`ActionFeed` through `hooks/useBranchTable.ts`), `hooks/useDetachedWindow.ts`
-(its own window), `utils/diagramOcclusion.ts` (the zoom's visible band),
-`components/ColumnPicker.tsx` (the filter row's value
-picker), `utils/branchTable.ts` (kinds, filters, thresholds, sort, counts,
-CSV, pure — and the payload types).
+It is the table of the **Remedial action** tab, opened from the card on the
+card's own action — which it also views, bringing its tab back when another is
+on view, so the table and the diagram beside it show the same state. While open
+it follows the card on view: clicking another card shows that action's table.
+The Context, Network (N) and Contingency (N-1) tabs have theirs in the same
+window, one press away in its title. Its columns, its filters, what a click on
+a row or on a substation does, and the backend behind it:
+[`state-tables.md`](state-tables.md).
 
 ## Design principles applied
 
@@ -562,13 +435,9 @@ its reset on each opening, the reveal footer, closing, logging, a toast above
 the backdrop) and the *header layout and the Compare Actions table* block of
 `ActionFeed.test.tsx` (the buttons' places, the rows listed — revealed
 suggestions only — a decision taken from the table, the row keeping its
-place, and a suggestion revealed from the table joining its rows). The Table:
-`utils/branchTable.test.ts` (thresholds, filters, sort, facets, CSV),
-`BranchTablePanel.test.tsx` (floating and non-modal, the order, the count
-by kind, the figures, chips and kinds, the zone columns, each filter under
-its header, either end, Escape in a picker, sorting, a row's zoom keeping
-it open, following a new action, moving it, its own window and back, logging, showing a branch, CSV, a missing
-state, a divergent load flow), the *action card's Table* block of
-`ActionFeed.test.tsx` (the button viewing its card, filters kept from one
-action to the next, a branch zoomed on with the table open, following the
-card on view, closing when its action leaves the feed) and `test_branch_table.py` (backend).
+place, and a suggestion revealed from the table joining its rows). The card's
+Table: the *action card's Table* block of `ActionFeed.test.tsx` (the button
+viewing its card, filters kept from one action to the next, a branch zoomed
+on with the table open, following the card on view, closing when its action
+leaves the feed); the table itself: [`state-tables.md`](state-tables.md) §
+Code.

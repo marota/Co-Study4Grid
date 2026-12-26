@@ -7,6 +7,7 @@
 import type { ViewBox } from '../../types';
 import { resetFlowVisuals } from './loadingVisuals';
 import { removeActionPinLayers } from './actionPinRender';
+import { removeInspectedOutline } from './highlights';
 
 /**
  * A copy of the N-1 network diagram, dimmed, for a view that draws over
@@ -14,10 +15,11 @@ import { removeActionPinLayers } from './actionPinRender';
  *
  * `svgSource` is the N-1 tab's SVG: a string, or the element the tab has
  * mounted (svgPatch DOM recycling) — cloned then, never adopted, without
- * the tab's Impacts / Loading decoration. The mounted element carries the
- * tab's current zoom in its `viewBox` (usePanZoom writes it there, zoomed
- * on the contingency): pass the diagram's own `fullViewBox` so the clone
- * gets it back and the dimming covers the whole network, not that zoom.
+ * the tab's Impacts / Loading decoration nor its inspected element's
+ * outline. The mounted element carries the tab's current zoom in its
+ * `viewBox` (usePanZoom writes it there, zoomed on the contingency): pass the
+ * diagram's own `fullViewBox` so the clone gets it back and the dimming
+ * covers the whole network, not that zoom.
  *
  * The dimming is a semi-transparent `<rect class="nad-overview-dim-rect">`
  * appended after the NAD content (10 % beyond the viewBox for pan
@@ -40,6 +42,7 @@ export const prepareDimmedNad = (
         resetFlowVisuals(svg);
         // The Contingency tab's own pins: this view draws its own.
         removeActionPinLayers(svg);
+        removeInspectedOutline(svg);
     }
     if (!svg || svg.nodeName !== 'svg') return null;
     if (fullViewBox) {

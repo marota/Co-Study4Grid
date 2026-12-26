@@ -11,7 +11,10 @@ The recommender's interactive HTML embeds the graph it draws
 attributes). ``overflow_graph_payload`` turns it into the JSON the frontend
 draws over the N-1 network diagram: nodes are voltage levels, edges are
 lines (``line`` = the branch id the NAD draws), each with its report and the
-flags the viewer's layers read; the layers keep their membership lists.
+flags the viewer's layers read; the layers keep their membership lists. A line
+of a null-flow path lists, in ``reconnection_loops``, the open lines whose
+reconnection makes that path a loop (alphaDeesp's tag, none before 0.3.6): a
+click on it highlights that loop.
 """
 from __future__ import annotations
 
@@ -74,6 +77,7 @@ def overflow_graph_payload(html: str, names: Mapping[str, str] | None = None) ->
             "style": attrs.get("style") or None,
             "loading_before": before,
             "loading_after": after,
+            "reconnection_loops": str(attrs.get("reconnection_loops") or "").split(),
             **{flag: _flag(attrs.get(flag)) for flag in _EDGE_FLAGS},
         })
     edge_ids = {e["id"] for e in edges}

@@ -35,6 +35,8 @@ export interface OverflowIframePopoverPin {
 }
 
 export interface OverflowIframeState {
+    /** Whether the iframe belongs in the page: its view was opened on this graph. */
+    overflowIframeMounted: boolean;
     overflowIframeRef: React.MutableRefObject<HTMLIFrameElement | null>;
     overflowPopoverRef: React.MutableRefObject<HTMLDivElement | null>;
     overflowPopoverPin: OverflowIframePopoverPin | null;
@@ -56,6 +58,8 @@ export interface OverflowPinActions {
 
 interface UseOverflowIframeArgs {
     pdfUrl: string | null | undefined;
+    /** Whether the hierarchical view, which the iframe draws, is the one shown. */
+    shown: boolean;
     overflowPinsEnabled: boolean;
     overflowPins: ReadonlyArray<OverflowPin> | undefined;
     overviewFilters: ActionOverviewFilters | undefined;
@@ -100,11 +104,17 @@ interface UseOverflowIframeArgs {
  *   4. Broadcasting current pin payload + filter chip state back into
  *      the iframe whenever they change (or once at overlay-ready time).
  *
+ * It also says when to mount the iframe: the first time its view is opened
+ * on a graph. Mounted with every analysis, it had the server lay the graph
+ * out once more while the actions were being assessed, for a view the
+ * operator may never open.
+ *
  * The iframe is same-origin (localhost:8000), so postMessage is safe.
  */
 export function useOverflowIframe(args: UseOverflowIframeArgs): OverflowIframeState {
     const {
         pdfUrl,
+        shown,
         overflowPinsEnabled,
         overflowPins,
         overviewFilters,
@@ -125,6 +135,10 @@ export function useOverflowIframe(args: UseOverflowIframeArgs): OverflowIframeSt
         width: number; height: number;
     } | null>(null);
     const overflowPopoverRef = React.useRef<HTMLDivElement | null>(null);
+
+    // Then kept, hidden, so the view holds its state: until the next graph.
+    const [openedUrl, setOpenedUrl] = React.useState<string | null>(null);
+    if (shown && pdfUrl && pdfUrl !== openedUrl) setOpenedUrl(pdfUrl);
 
     React.useEffect(() => {
         // Reset readiness on URL change (a new file means a fresh load).
@@ -369,6 +383,7 @@ export function useOverflowIframe(args: UseOverflowIframeArgs): OverflowIframeSt
     }, [overlayReady]);
 
     return {
+        overflowIframeMounted: !!pdfUrl && pdfUrl === openedUrl,
         overflowIframeRef,
         overflowPopoverRef,
         overflowPopoverPin,

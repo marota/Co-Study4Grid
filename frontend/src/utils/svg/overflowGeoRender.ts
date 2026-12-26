@@ -34,6 +34,8 @@ const LABEL_BOX_PX = 15;
 const OVERLOAD_HALO_PX = 14;
 const LOW_MARGIN_HALO_PX = 9;
 const CASING_PX = 5;
+/** Width of the transparent stroke that takes the clicks on a line of a null-flow path, screen px. */
+const LOOP_HIT_PX = 14;
 
 const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] => {
     const e = document.createElementNS(SVG_NS, tag);
@@ -60,6 +62,9 @@ const drawEdge = (r: RoutedEdge): SVGGElement => {
     if (edge.on_constrained_path) g.appendChild(strokePath(d, 'nad-overflow-edge__casing', r.widthPx + CASING_PX));
     const style = edge.style === 'dashed' || edge.style === 'dotted' ? ` nad-overflow-edge__line--${edge.style}` : '';
     g.appendChild(strokePath(d, `nad-overflow-edge__line${style}`, r.widthPx));
+    // A line of a null-flow path: a click highlights its reconnection loop
+    // (useOverflowGeoGraph), on a wider transparent stroke than the line's.
+    if (edge.reconnection_loops?.length) g.appendChild(strokePath(d, 'nad-overflow-edge__hit', Math.max(LOOP_HIT_PX, r.widthPx)));
     // A chevron at mid-length, pointing along the flow; sized on rescale.
     g.appendChild(el('path', {
         class: 'nad-overflow-edge__arrow',

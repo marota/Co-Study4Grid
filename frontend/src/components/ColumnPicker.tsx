@@ -6,14 +6,7 @@
 // This file is part of Co-Study4Grid a Power Grid Study tool Assistant Interface to help solve contigencies for a grid state under study.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { foldText } from '../utils/branchTable';
-
-export interface PickOption {
-    value: string;
-    label: string;
-    /** Rows with that value — shown beside it in the menu. */
-    count: number;
-}
+import { foldText, type PickOption } from '../utils/dataTable';
 
 interface ColumnPickerProps {
     /** Accessible name: what the column holds (`end 1 region`). */

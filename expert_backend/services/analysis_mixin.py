@@ -22,12 +22,14 @@ their dependencies as arguments (observations, network_service,
 pst_tap_info callable).
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Generator, Iterator
 import logging
 import os
 import time
+from typing import TYPE_CHECKING, Any
 
 from expert_op4grid_recommender import config
+from expert_op4grid_recommender import main as _recommender_main
 from expert_op4grid_recommender.main import (
     Backend,
     run_analysis,  # re-exported for legacy @patch('…analysis_mixin.run_analysis')
@@ -36,25 +38,22 @@ from expert_op4grid_recommender.main import (
     run_analysis_step2_discovery,
 )
 
+# The discovery one assessed action at a time; ``None`` on a recommender
+# without it (0.3.6.post1 and before), which hands them all over at the end.
+iter_analysis_step2_discovery: Any = getattr(_recommender_main, "iter_analysis_step2_discovery", None)
+
 # Re-exported so legacy tests can still patch
 # ``expert_backend.services.analysis_mixin.get_virtual_line_flow``
 # after the helpers were moved to ``analysis/mw_start_scoring``.
 from expert_op4grid_recommender.utils.superposition import get_virtual_line_flow  # noqa: F401
 
+from expert_backend.services.analysis.action_cards import action_enricher
 from expert_backend.services.analysis.action_enrichment import (
     compute_curtailment_details,
     compute_load_shedding_details,
     compute_redispatch_details,
-    compute_lines_overloaded_after,
-    compute_lines_overloaded_after_rho,
-    compute_loading_evolution,
     compute_pst_details,
-    derive_non_convergence,
-    extract_action_topology,
     is_renewable_gen,
-    monitored_line_names,
-    name_switches_in,
-    scale_rho_series,
 )
 from expert_backend.services.analysis.analysis_runner import (
     derive_analysis_message,
@@ -78,13 +77,18 @@ from expert_backend.services.analysis.overflow_cut import (
     overflow_cut_lines,
 )
 from expert_backend.services.analysis.pdf_watcher import find_latest_pdf
-from typing import TYPE_CHECKING, Any
+from expert_backend.services.analysis.step2_actions import (
+    final_cards,
+    stream_assessed_actions,
+    with_earlier_simulations,
+)
 
 from expert_backend.services.antenna_aggregates import (
     antenna_aggregate_descriptions,
     antenna_aggregate_setpoints,
     is_antenna_aggregate_params,
 )
+from expert_backend.services.parallel_simulation import solve_variants_in_background
 from expert_backend.services.sanitize import sanitize_for_json
 from expert_backend.services.service_lock import (
     with_network_lock,
@@ -240,84 +244,13 @@ class AnalysisMixin(_Base):
         ``action_scores`` names the evacuation-antenna aggregates the
         library leaves without a description.
         """
-        monitoring_factor = getattr(config, "MONITORING_FACTOR_THERMAL_LIMITS", 0.95)
-        obs_n1 = self._obs_n1_from_context()
-        monitored = monitored_line_names(obs_n1, self._get_monitoring_parameters)
-        constraints = (self._analysis_context or {}).get("lines_overloaded_names_all") or lines_overloaded_names
-        enriched_actions = {}
-        for action_id, action_data in prioritized_actions_dict.items():
-            rho_before_raw = action_data.get("rho_before")
-            rho_after_raw = action_data.get("rho_after")
-            max_rho_raw = action_data.get("max_rho")
-            max_rho_line = action_data.get("max_rho_line", "")
+        enrich = self._action_enricher(lines_overloaded_names, action_scores)
+        return {action_id: enrich(action_id, action_data)
+                for action_id, action_data in prioritized_actions_dict.items()}
 
-            rho_before = scale_rho_series(rho_before_raw, monitoring_factor)
-            rho_after = scale_rho_series(rho_after_raw, monitoring_factor)
-            max_rho = (max_rho_raw * monitoring_factor) if max_rho_raw is not None else None
-
-            non_convergence = derive_non_convergence(action_data)
-
-            lines_overloaded_after = compute_lines_overloaded_after(
-                action_data.get("lines_overloaded_after"),
-                rho_after_raw,
-                lines_overloaded_names,
-                max_rho_raw,
-                max_rho_line,
-            )
-
-            enriched = {
-                "description_unitaire": (
-                    action_data.get("description_unitaire")
-                    or antenna_aggregate_descriptions(action_scores, action_id).get("description_unitaire")
-                    or "No description available"
-                ),
-                "rho_before": sanitize_for_json(rho_before),
-                "rho_after": sanitize_for_json(rho_after),
-                "max_rho": sanitize_for_json(max_rho),
-                "max_rho_line": max_rho_line,
-                "is_rho_reduction": bool(action_data.get("is_rho_reduction", False)),
-                "non_convergence": non_convergence,
-                "lines_overloaded_after": sanitize_for_json(lines_overloaded_after),
-                "lines_overloaded_after_rho": sanitize_for_json(compute_lines_overloaded_after_rho(
-                    lines_overloaded_after, action_data.get("observation"), monitoring_factor)),
-                "loading_evolution": sanitize_for_json(compute_loading_evolution(
-                    obs_n1, action_data.get("observation"), max_rho_line, monitoring_factor, monitored,
-                    constraints=constraints, overloaded_after=lines_overloaded_after)),
-            }
-
-            action_obj = action_data.get("action")
-            if action_obj is not None:
-                enriched["action_topology"] = extract_action_topology(
-                    action_obj, action_id, self._dict_action
-                )
-                enriched["description_unitaire"] = name_switches_in(
-                    enriched["description_unitaire"], enriched["action_topology"])
-
-            load_shedding = self._compute_load_shedding_details(action_data)
-            if load_shedding:
-                enriched["load_shedding_details"] = load_shedding
-
-            # Curtailment and redispatch are mutually exclusive families: both
-            # encode ``set_gen_p`` but a ``redispatch_`` action targets a
-            # dispatchable generator that curtailment would reject anyway. Skip
-            # the curtailment pass for redispatch actions — it would otherwise
-            # iterate the generator(s) and probe ``is_renewable_gen`` only to
-            # return None.
-            if action_id.startswith("redispatch_"):
-                redispatch = self._compute_redispatch_details(action_data)
-                if redispatch:
-                    enriched["redispatch_details"] = redispatch
-            else:
-                curtailment = self._compute_curtailment_details(action_data)
-                if curtailment:
-                    enriched["curtailment_details"] = curtailment
-
-            pst_details = self._compute_pst_details(action_data)
-            if pst_details:
-                enriched["pst_details"] = pst_details
-
-            enriched_actions[action_id] = enriched
-        return enriched_actions
+    def _action_enricher(self, lines_overloaded_names=None, action_scores=None) -> Callable[[str, Any], dict]:
+        """The card of one action at a time (``analysis/action_cards.py``)."""
+        return action_enricher(self, lines_overloaded_names, action_scores)
 
     # ------------------------------------------------------------------
     # MW-at-start scoring — builds name→index lookups from the cached
@@ -495,6 +428,7 @@ class AnalysisMixin(_Base):
                 run_analysis_step1(**step1_kwargs)
             )
             self._last_disconnected_elements = list(norm)
+            self._simulation_helpers.follow(self._last_disconnected_elements)
             # Stash the wall-clock so step 2 can forward it to the result
             # event — the React UI shows the full breakdown including
             # this contingency-simulation slice.
@@ -570,15 +504,22 @@ class AnalysisMixin(_Base):
             and os.path.exists(cached_pdf)
         )
 
+    @with_network_lock_stream
     def run_analysis_step2(
         self,
         selected_overloads: list[str],
         all_overloads: list[str] | None = None,
         monitor_deselected: bool = False,
         additional_lines_to_cut: list[str] | None = None,
+        stream_actions: bool = False,
     ) -> Iterator[Any]:
         """Step 2 — overflow graph + model-aware action discovery,
         streaming ``pdf`` then ``result`` NDJSON events.
+
+        With ``stream_actions``, an ``action`` event per prioritized action
+        comes between the two, as soon as it is assessed: its card as the
+        ``result`` event will carry it, and how many are done. The ``result``
+        event is the same either way.
 
         The recommender is built from the registry
         (``expert_backend.recommenders``) using the active model set by
@@ -605,8 +546,9 @@ class AnalysisMixin(_Base):
 
         No ``_ensure_*_state_ready`` guard here: step2 inherits the
         ``_analysis_context`` positioned by step1 (observations,
-        monitored lines, …).  The NAD prefetch worker was already drained
-        by step1 earlier in the same session.
+        monitored lines, …). Those observations are variants of the study's
+        shared Network, hence the network lock: held up to each event, free
+        between two, where a diagram asked for meanwhile is served.
         """
         # Lazy import: the registry package pulls in the concrete model
         # classes from ``expert_op4grid_recommender``, which mock-only
@@ -716,14 +658,23 @@ class AnalysisMixin(_Base):
             # recommender at the library boundary, then the
             # Co-Study4Grid enrichment post-process (see the
             # helpers below for the details).
-            results, action_prediction_time, assessment_time = (
-                self._run_step2_discovery(context, recommender)
-            )
+            streamed: dict = {}
+            _stream_enrichment = 0.0
+            self._simulation_helpers.take_part(context, self._last_disconnected_elements)
+            if stream_actions and iter_analysis_step2_discovery is not None:
+                results, action_prediction_time, assessment_time, _stream_enrichment = (
+                    yield from self._stream_step2_discovery(context, recommender, streamed)
+                )
+            else:
+                results, action_prediction_time, assessment_time = (
+                    self._run_step2_discovery(context, recommender)
+                )
             self._last_result = self._with_earlier_simulations(results)
 
             enriched_actions, action_scores, enrichment_time = (
-                self._enrich_step2_results(results, context)
+                self._enrich_step2_results(results, context, streamed)
             )
+            enrichment_time += _stream_enrichment
             # ... and among the suggestions.
             # The state the graph sketches, as a card among the suggestions:
             # one more load flow, counted with the enrichment.
@@ -773,6 +724,7 @@ class AnalysisMixin(_Base):
                 # int, "n_actions": int}). None on older recommender releases.
                 "reassessment_parallelism": results.get("reassessment_parallelism"),
             })
+            solve_variants_in_background(self)
         except Exception as e:
             logger.exception("Backend Error in Analysis Resolution")
             yield {"type": "error", "message": f"Backend Error in Analysis Resolution: {str(e)}"}
@@ -810,6 +762,26 @@ class AnalysisMixin(_Base):
                 self._dict_action.pop(action_id, None)
         return action_id, as_suggestion(simulated)
 
+    @staticmethod
+    def _discovery_params() -> dict:
+        return {"n_prioritized_actions": config.N_PRIORITIZED_ACTIONS}
+
+    def _stream_step2_discovery(
+        self, context: dict, recommender, enriched: dict,
+    ) -> Generator[dict, None, tuple[dict, float, float, float]]:
+        """:meth:`_run_step2_discovery`, yielding an ``action`` event per
+        prioritized action (``analysis/step2_actions.py``). Returns its triple,
+        and the time spent on the cards collected in ``enriched``."""
+        results, enrichment_time = yield from stream_assessed_actions(
+            self,
+            iter_analysis_step2_discovery(context, recommender=recommender, params=self._discovery_params()),
+            lambda: self._action_enricher(context.get("lines_overloaded_names")),
+            enriched,
+            {"lines_overloaded": context.get("lines_overloaded_names"), "active_model": recommender.name},
+        )
+        return (results, float(results.pop("prediction_time")),
+                float(results.pop("assessment_time")), enrichment_time)
+
     def _run_step2_discovery(self, context: dict, recommender) -> tuple:
         """Dispatch action discovery through the active recommender.
 
@@ -825,7 +797,7 @@ class AnalysisMixin(_Base):
 
         Returns ``(results, action_prediction_time, assessment_time)``.
         """
-        params = {"n_prioritized_actions": config.N_PRIORITIZED_ACTIONS}
+        params = self._discovery_params()
         _t_disc = time.time()
         results = run_analysis_step2_discovery(
             context, recommender=recommender, params=params,
@@ -842,35 +814,12 @@ class AnalysisMixin(_Base):
 
     def _with_earlier_simulations(self, results: dict) -> dict:
         """The discovery ``results`` as ``_last_result``, plus the actions
-        already simulated on the same contingency that they lack.
+        already simulated on the same contingency that they lack
+        (``analysis/step2_actions.py``)."""
+        return with_earlier_simulations(
+            results, self._last_result, list(self._last_disconnected_elements or []))
 
-        The variant diagrams (NAD, SLD) read an action's observation from
-        ``_last_result``, and the operator keeps the actions simulated
-        before an analysis — a first guess, a suggestion starred in an
-        earlier run. Replacing it outright left their SLD failing with
-        "not found in last analysis result". Every entry records the
-        contingency it was simulated on (``simulate_manual_action``, and
-        here for the analysis' own), so the actions of another contingency
-        still go; on a shared id the fresh result wins. The result event is
-        built from ``results`` itself: nothing kept is suggested again.
-        """
-        contingency = list(self._last_disconnected_elements or [])
-        fresh = results.get("prioritized_actions") or {}
-        for entry in fresh.values():
-            entry["contingency"] = contingency
-        earlier = (self._last_result or {}).get("prioritized_actions") or {}
-        kept = {
-            action_id: entry for action_id, entry in earlier.items()
-            if action_id not in fresh
-            and entry.get("contingency") is not None
-            and sorted(entry["contingency"]) == sorted(contingency)
-        }
-        if kept:
-            logger.info("[Step 2] Kept %d action(s) simulated earlier on %s: %s",
-                        len(kept), contingency, sorted(kept))
-        return {**results, "prioritized_actions": {**fresh, **kept}}
-
-    def _enrich_step2_results(self, results: dict, context: dict) -> tuple:
+    def _enrich_step2_results(self, results: dict, context: dict, streamed: dict | None = None) -> tuple:
         """Co-Study4Grid post-processing of the discovery output.
 
         Per-action detail enrichment, the combined-pair
@@ -883,14 +832,19 @@ class AnalysisMixin(_Base):
         BEFORE they hit sanitize_for_json / the wire, and the MW-start
         score decoration.
 
+        ``streamed`` holds the cards already sent as ``action`` events.
+
         Returns ``(enriched_actions, action_scores, enrichment_time)``.
         """
         _t_enrich = time.time()
-        enriched_actions = self._enrich_actions(
-            results["prioritized_actions"],
+        prioritized = results["prioritized_actions"]
+        ready = final_cards(streamed, results.get("action_scores"))
+        built = self._enrich_actions(
+            {action_id: data for action_id, data in prioritized.items() if action_id not in ready},
             lines_overloaded_names=results.get("lines_overloaded_names"),
             action_scores=results.get("action_scores"),
-        )
+        ) if not ready or len(ready) < len(prioritized) else {}
+        enriched_actions = {action_id: ready.get(action_id) or built[action_id] for action_id in prioritized}
         # Never leak combined-action ids into the main actions feed —
         # those are estimations that live in `combined_actions`.
         enriched_actions = {aid: data for aid, data in enriched_actions.items() if "+" not in aid}

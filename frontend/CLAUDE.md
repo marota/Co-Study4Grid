@@ -38,6 +38,7 @@ frontend/
     ├── api.test.ts
     ├── types.ts              # All TypeScript interfaces (one file)
     ├── test/setup.ts         # Vitest global setup (jest-dom matchers)
+    ├── test/stateTables.ts   # Row / payload factories of the state tables' tests
     ├── game/                 # Timed, scored Game Mode (0.8.0; active only with
     │                         # ?game=1). GameShell / useGameSession / gameBridge /
     │                         # GameConfigScreen / GameHud / GameResults /
@@ -129,7 +130,10 @@ frontend/
     │   │                           # Overflow Analysis & Actions
     │   ├── useDiagramHighlights.ts # Per-tab SVG highlight pipeline
     │   │                           # (overload halos, contingency highlight,
-    │   │                           # action targets, delta / loading visuals)
+    │   │                           # action targets, delta / loading visuals,
+    │   │                           # the outline of the inspected element —
+    │   │                           # useDiagrams.inspectedElement — in every
+    │   │                           # state)
     │   │                           # + the per-tab Flow/Impacts view-mode and
     │   │                           # MW / Loading % metric state
     │   ├── useOverflowIframe.ts    # Interactive overflow viewer: iframe
@@ -152,7 +156,25 @@ frontend/
     │   │                           # Settings threshold (`siteMinMw`: read at
     │   │                           # the first sight of a map, again once the
     │   │                           # threshold rests; never another map's)
+    │   │                           # + `locate` / `located`: the element a row
+    │   │                           # of the tab's table shows on the map
     │   │                           # (docs/features/context-tab.md)
+    │   ├── useStateTable.ts        # The tabs' tables (▤): which state the one
+    │   │                           # window shows (`tabs` for the tab bar,
+    │   │                           # `openAction` for the cards), the action
+    │   │                           # following the card on view, closing when its
+    │   │                           # state goes; `states` for the switcher in its
+    │   │                           # title; `marked`, the element last clicked,
+    │   │                           # from one state to the next; what a row's
+    │   │                           # click and a substation's do on that state's
+    │   │                           # tab (docs/features/state-tables.md)
+    │   ├── useDetachedWindow.ts    # One element in a browser window of its own
+    │   │                           # (the table windows'), its title kept up to
+    │   │                           # date
+    │   ├── useSidebarNotices.tsx   # The header pill's notices (`NoticesPanel`)
+    │   │                           # and their dismissals: action dictionary,
+    │   │                           # monitoring coverage, recommender thresholds,
+    │   │                           # additional lines, no Context map
     │   ├── useClickOrDoubleClick.ts # A click told from a double-click on a
     │   │                           # row of targets: the click's action waits
     │   │                           # one 220 ms window, a second click on the
@@ -179,7 +201,9 @@ frontend/
     │   ├── VisualizationTabBar.tsx # The tabs: Context | Network (N) |
     │   │                           # Contingency (N-1) | Overflow Analysis &
     │   │                           # Actions | Remedial action; the selected
-    │   │                           # action's ✕ chip; the attention glow
+    │   │                           # action's ✕ chip; the attention glow; each
+    │   │                           # tab's ▤ (its state's table) but Overflow
+    │   │                           # Analysis & Actions'
     │   ├── OverflowGeoView.tsx, OverflowGeoLayersPanel.tsx  # Overflow
     │   │                           # Analysis & Actions tab's Geo view (its
     │   │                           # default): the actions pinned on the dimmed
@@ -213,7 +237,8 @@ frontend/
     │   │                           # the units by type — click / double-click /
     │   │                           # Select all — and a slider on the fill
     │   │                           # ramp by load), hover tooltips, "Zoom to
-    │   │                           # contingency"
+    │   │                           # contingency", the element its table asked
+    │   │                           # for (framed, named by a card, ✕)
     │   ├── ContextMapLayers.tsx    # Its SVG layers: basemap, transfer arrows,
     │   │                           # neighbour badges, pies + consumption
     │   │                           # rings, `ProductionSites` (nuclear plants
@@ -221,7 +246,7 @@ frontend/
     │   │                           # type: unit dots in a fine pastel outline of
     │   │                           # the type's colour), consignations, the network
     │   │                           # outline (liseré), contingency / overload
-    │   │                           # highlights
+    │   │                           # highlights, the table's mark (`LocatedMark`)
     │   ├── DiagramLegend.tsx, AdditionalLinesPicker.tsx,
     │   ├── FlowViewToggles.tsx     # Top-right diagram toggles, stacked:
     │   │                           # MW / Loading %, then Flows / Impacts
@@ -296,28 +321,38 @@ frontend/
     │   │                           # feed's SuggestionRevealBar).
     │   │                           # Opened by Compare, right of the Remedial
     │   │                           # Actions title (docs/features/action-card.md)
-    │   ├── FloatingWindow.tsx      # The table windows' frame (Table, Manual Selection,
-    │   │                           # Combine): floating non-modal over the network
+    │   ├── FloatingWindow.tsx      # The table windows' frame (the state tables, Manual
+    │   │                           # Selection, Combine): floating non-modal over the network
     │   │                           # visualisation's full height, or its own window —
     │   │                           # at once beside the app — the free part of its
     │   │                           # screen, else the other screen (utils/screens,
     │   │                           # Settings' *Tables beside the app*); drag, resize,
     │   │                           # front order, the zoom's no-go rectangle
     │   │                           # (docs/features/table-windows.md)
-    │   ├── BranchTablePanel.tsx    # An action card's Table: a floating, non-modal
-    │   │                           # panel (title-bar drag, corner resize) or its
-    │   │                           # own window (hooks/useDetachedWindow) — every
-    │   │                           # branch (lines, transformers, PSTs, 3W, tie /
-    │   │                           # boundary lines, HVDC), flow + loading in N-1
-    │   │                           # and after the action, their changes (largest
-    │   │                           # |Δ loading| first), ends' substation / region /
-    │   │                           # country; the row count by kind; each column's
-    │   │                           # filter under its header (text, ColumnPicker,
-    │   │                           # thresholds); a row zooms the action's diagram,
-    │   │                           # a substation opens its SLD on the Action tab.
-    │   │                           # Follows the card on view (hooks/useBranchTable,
-    │   │                           # which keeps the filters across actions)
-    │   │                           # (utils/branchTable.ts; /api/action-branch-table)
+    │   ├── StateTableWindow.tsx    # The table of a state — Context, N, N-1, after
+    │   │                           # the action — opened by its tab's ▤ or an
+    │   │                           # action card's: ONE window (FloatingWindow), its
+    │   │                           # views as tabs (Flows | Injections; Injections |
+    │   │                           # Consigned lines on Context). Reads
+    │   │                           # /api/state-table — the last rows dimmed until
+    │   │                           # the next state's land —, keeps each view's
+    │   │                           # filters from one state and one opening to the
+    │   │                           # next, and the view worked in from one state to
+    │   │                           # the next, logs `state_table_*`
+    │   │                           # (docs/features/state-tables.md)
+    │   ├── StateSwitcher.tsx       # Its title: the state on view among those it
+    │   │                           # goes to, named as their tabs
+    │   ├── FlowsTable.tsx,         # Its three views, each a `TableSpec`
+    │   ├── InjectionsTable.tsx,    # (utils/branchTable, injectionTable,
+    │   ├── ConsignationsTable.tsx  # consignationTable) + its cells
+    │   ├── DataTable.tsx           # The table they share: a toolbar (row count,
+    │   │                           # sum, options, Reset filters, Export CSV) over
+    │   │                           # sortable columns, each with its filter under
+    │   │                           # its header; draws only the rows in sight.
+    │   │                           # DataTableCells.tsx: the cells they share
+    │   │                           # (name, substation → SLD, Δ with its bar)
+    │   ├── ColumnPicker.tsx        # A column's value picker (compact button, a
+    │   │                           # menu of checkboxes with their counts)
     │   ├── ResolvedConstraintsPill.tsx # `✓ 1/2`: how many of the contingency's
     │   │                           # constraints an action resolves, the others
     │   │                           # before → after on hover (card + Compare;
@@ -401,7 +436,8 @@ frontend/
         │   │                          #   the click layer asks first)
         │   ├── actionPinData.ts       # - deltaVisuals: flow-delta colouring
         │   ├── actionPinRender.ts     # - actionPin{Data,Render}: overview pin layer
-        │   ├── highlights.ts          # - highlights: contingency / overload halos
+        │   ├── highlights.ts          # - highlights: contingency / overload halos,
+        │   │                          #   the inspected element's outline
         │   ├── edgeInfoDeclutter.ts   # - flow-value de-collision (slide along edge;
         │   │                          #   load-time pass invoked by svgBoost §6)
         │   ├── canvasProxy.ts         # - canvas gesture proxy: grouped Path2D copy
@@ -418,6 +454,13 @@ frontend/
         │                              # sizing (pies, arrows), matplotlib arc3
         │                              # arrows, pie slices, highlight box,
         │                              # the legend filter's pure parts
+        ├── stateTables.ts             # The tabs' tables (/api/state-table): states,
+        │                              # views, headers, CSV names, payload types
+        ├── dataTable.ts               # Their engine, pure: filters (words, picked
+        │                              # values, thresholds, either end), sort, CSV —
+        │                              # over the `TableSpec` each view declares
+        ├── placeColumns.ts, branchTable.ts,  # Those specs: the columns saying
+        ├── injectionTable.ts, consignationTable.ts  # where a row is, then each view's
         ├── playerSession.ts           # Multi-player Space (VITE_MULTI_SESSION=1):
         │                              # the tab's session id (random UUID per page
         │                              # load — api.ts puts every request under
@@ -774,9 +817,18 @@ deep zoom). App.css binds `stroke-width: var(--nad-halo-w, 24px)` on the
 three halo classes (thin default if JS hasn't set it) — the contingency
 halo at 1.7 × that width and inserted first in `#nad-background-layer`, so
 an overload on its twin circuit leaves a yellow band around the orange
-(`docs/features/context-tab.md`). The var is only
+(`docs/features/context-tab.md`). The inspected element's outline
+(`.nad-inspected`: a blue rim at 0.75 × that width, a core in the diagram's
+background at 0.42 ×, inserted last) sits inside them; never name a class
+`.nad-highlight`, which pypowsybl's own `<style>` fades to 20 % opacity after
+App.css. The var is only
 written when the rounded px value changes, so it's free during a pan and
-re-evaluated on each settle. Guarded by the
+re-evaluated on each settle. **It is registered as not inherited** (`@property`
+in App.css) and handed down (`--nad-halo-w: inherit`) to the root, the two halo
+layers (`#nad-background-layer`, `.nad-overview-highlight-layer`) and the
+`.nad-highlight-clone`s alone — inherited, each write restyled the ~100k
+elements of a large grid (120 ms, on Unzoom, Inspect and the end of a zoom). A
+new halo layer must join that list. Guarded by the
 `nad_overload_halo_zoom_adaptive` Layer-4 invariant +
 `uxConsistency.test.tsx`.
 
@@ -818,9 +870,9 @@ Modes:
   grouped `Path2D`s: one per resolved style (computed fill / stroke / width
   / dash) × 8×8 grid cell, in DOM paint order, `vector-effect:
   non-scaling-stroke` emulated by dividing the line width by the scale, the
-  overload / action / contingency halos drawn at the width
-  `computeHaloWidthPx` gives the live `--nad-halo-w` for the frame's zoom
-  (× 1.7 for the contingency halo, as App.css),
+  overload / action / contingency halos and the inspected element's outline
+  drawn at the width `computeHaloWidthPx` gives the live `--nad-halo-w` for the
+  frame's zoom (each times its factor in App.css: 1.7 for the contingency halo),
   plus an overview cache bitmap (2× the panel, ≤ 8 MP) blitted when zoomed
   out. During a gesture `usePanZoom` only redraws that canvas, stacked over
   the SVG — no `.svg-interacting` toggle, no viewBox write. The gesture
@@ -1151,7 +1203,8 @@ npm run test:watch   # watch mode
 - App-level integration tests are split by domain:
   `App.contingency.test.tsx`, `App.session.test.tsx`,
   `App.settings.test.tsx`, `App.stateManagement.test.tsx`,
-  `App.datalist.test.tsx`, `App.import.test.tsx`.
+  `App.datalist.test.tsx`, `App.import.test.tsx`,
+  `App.stateTables.test.tsx`.
 - Pattern for new component tests: build `defaultProps`, override
   the fields under test, `render(<X {...props} />)`, query the DOM
   via `screen`, assert.
@@ -1300,7 +1353,8 @@ self-contained effect pipelines. Subsequent 0.7.0 work
 wiring, design-token migration glue, and the action-pin overflow
 handlers) brought App.tsx back up to ~1400 lines; it remains exempt
 from the component-size ceiling and is still the state-orchestration
-hub.
+hub. In December 2026 the sidebar's notices moved out in turn
+(`hooks/useSidebarNotices.tsx`, ~150 lines).
 
 ### Deferred
 

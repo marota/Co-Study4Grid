@@ -7,6 +7,218 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixes — an action judged on its own state, and on lines that have a limit
+
+- **A line without a breaker stayed in service after its opening**, as an
+  action or as the contingency: pypowsybl only operates breakers, and none
+  marked fictitious since its 1.16. The app then showed the N state — no
+  overload, or a loading unchanged. The switches the line has are now opened,
+  on the N-1 diagram as in the analysis. A reconnection closes both ends, too.
+  - Only the detailed grids are concerned: 13 branches of the small test grid,
+    136 of the RTE 7000 one, where two contingencies of the Game Mode had
+    nothing to solve. No result changes elsewhere.
+  - Needs `expert_op4grid_recommender` 0.3.8.
+- **A phase shifter showed 0 % when an action short-circuited it.** Merging the
+  two nodes of a voltage level puts both ends of a phase shifter that ties them
+  on one node. The load flow leaves it out then, and the action seemed to relieve
+  it. It carries a loop current instead, often beyond its limit, which the card,
+  the diagrams, the tables and the combined pairs now show: 203 % instead of 0 %
+  on the case that showed it, 109 % before the action.
+  - Only the grids with a phase shifter, or another transformer, inside a voltage
+    level are concerned: MATPOWER RTE and the full French one. No other result
+    changes.
+  - The reactive power the loop consumes is not returned to the load flow. The
+    loading of the phase shifter is right within 0.4 point up to its limit, and
+    at most 5 % too high up to three times it; the lines next to it can be off by
+    2 points in the first case, 30 in the second.
+  - Needs `expert_op4grid_recommender` 0.3.8.post1, now the pinned version.
+- **Loadings at 0 % after some analyses.** When the grid does not converge once
+  the overloads are cut, the overflow graph is computed in DC, and the study
+  stayed in DC after it, where no current is known. An action simulated
+  afterwards showed 0 %, as did the card of the lines the graph cut, and the
+  analysis suggested no load shedding, curtailment or redispatching. The study
+  is now back in AC as soon as the graph is drawn.
+  - One contingency out of ten on the two grids where it was measured (RTE 7000
+    and MATPOWER RTE). The graph does not change, nor the loadings of the
+    actions suggested before and after.
+  - The analysis is shorter there: 10.8 s to 7.5 s on MATPOWER RTE, with four
+    more suggestions.
+- **A diagram opened during an analysis could change its result** — the
+  loadings on the cards, or the suggestions themselves when it was opened while
+  the overflow graph was computed: the analysis did not reserve the study's
+  network, which the diagram switched to another state. It now does, up to
+  each card; the diagram is drawn between two.
+- **An action's max loading could be read on a branch without a limit** (a
+  generator's transformer, for instance), against a placeholder. It happened
+  to the actions simulated before the analysis and to the combined pairs.
+  These branches are now left out, as in the analysis.
+- See [`docs/architecture/shared-network-concurrency.md`](docs/architecture/shared-network-concurrency.md).
+
+### Features — the suggested actions as they are assessed
+
+- **"Show prioritized actions" from the first assessed action**, instead of
+  after the last one: the feed says how far the analysis is (*Analyzing…
+  4/15 actions assessed*), and once displayed, the next actions join the feed
+  and the network's pins on their own. The feed keeps its order — lowest max
+  loading first — so **the ranking may change until the last one**, and it says
+  so. The final suggestions are the same as before.
+- A card displayed during the analysis is a card: its diagram opens, it can be
+  selected, rejected or re-simulated. What the operator does meanwhile stays
+  when the analysis ends. *Cancel* keeps the cards displayed.
+- Changing the contingency abandons the analysis under way, whose result used
+  to arrive on the next one.
+- Comes from `expert_op4grid_recommender` 0.3.7
+  (`iter_analysis_step2_discovery`). With an older one, the suggestions still
+  come all together.
+
+### Performance — the suggested actions simulated several at a time
+
+- Up to three processes beside the backend simulate the suggested actions with
+  it, on the grids of 1,000 branches and more. **Step 2 takes 1.7 to 2.5 times
+  less**, with the same results: 8.7 s to 4.6 s on the European grid, 19 s to
+  7.6 s on the detailed French one. The first card takes up to 0.3 s more.
+- They start with the first contingency of a study and are ready 3 to 8 s
+  later: an analysis started before then gains less, or takes up to 0.4 s
+  more. They take **0.5 to 1 GB each**, within a quarter of the machine's memory.
+  `COSTUDY4GRID_SIMULATION_HELPERS=0` does without; so does the multi-player
+  Space.
+- A card clicked within seconds of the end of the analysis can take one
+  simulation longer to open.
+- Needs `expert_op4grid_recommender` 0.3.8.
+- See [`docs/performance/parallel-action-simulation.md`](docs/performance/parallel-action-simulation.md).
+
+### Performance — the overflow graph laid out once per analysis
+
+- The *Hierarchical* view is asked of the server when it is first opened (0.1 to
+  0.2 s), no longer after each analysis: 0.05 to 0.25 s of computing time given
+  back to the simulation of the actions.
+- The *Geo* view reads the position of the graph's lines, no longer of every
+  branch of the network: drawn 50 ms sooner on the European grid.
+- See [`docs/performance/overflow-graph-step-audit-2026-12.md`](docs/performance/overflow-graph-step-audit-2026-12.md).
+
+### Performance — Unzoom and Inspect, two to three times faster on a large grid
+
+- *Unzoom*, *Inspect* and the end of a zoom that crosses half of the network no
+  longer restyle the whole diagram for the width of a few halos. On the European
+  grid: *Unzoom* 148 ms to 51 ms, *Inspect* 197 ms to 67 ms, the end of the zoom
+  202 ms to 105 ms. The picture is the same.
+- The gestures themselves were measured again and left as they are: about 60
+  images per second, with or without a graphics card. See
+  [`docs/performance/canvas-gesture-proxy.md`](docs/performance/canvas-gesture-proxy.md) § 7.
+
+### Performance — a click on an action card, faster on a large grid
+
+- The new diagram is drawn once, in the view the operator had. It was drawn
+  whole first, then again as framed.
+- The answer is no longer converted twice before it is sent, and only the
+  columns shown are read. The N-1 diagram and the tables gain from it too.
+- On the European grid: 1.3 s to 1.0 s for the first card (2.4 s to 1.1 s when
+  the N-1 tab had not been opened), 1.0 s to 0.7 s for the next ones. Same
+  values, same view.
+
+### Performance — lighter action simulations, same results
+
+- The assessment of an action reads the columns it uses rather than whole
+  tables of the network, and the switches of the grid are listed once per
+  study (in the recommender, 0.3.7).
+- The first cards of a study no longer wait for a second simulation
+  environment, built like the study's own: that one serves.
+- A manual simulation looks up its own switches instead of the grid's, and
+  finds the lines open at one end without a pass over every branch.
+- See [`docs/performance/action-simulation-2026-12.md`](docs/performance/action-simulation-2026-12.md).
+
+### Features — a Table on each tab: the flows and the injections of its state
+
+- **▤ on the tabs**: the action card's Table opens from the tabs too — the
+  same pictogram, beside the name of every tab but *Overflow Analysis &
+  Actions* — on the tab's own state: **Network (N)** on its own,
+  **Contingency (N-1)** beside N, **Remedial action** beside the contingency
+  (the card's table), **Context** on the situation as loaded. One window for
+  all of them: another tab's ▤ moves it to that state, the same one closes it.
+- **From one state to another, in the table's title**: `Context | Network (N) |
+  Contingency (N-1) | Remedial action`, the one on view raised over its tab's
+  accent. Pressing a state reads its table and brings its tab into view. The
+  row last clicked stays marked, and in sight as each state opens; the view it
+  was clicked in stays too. In a window of its own, the window's title names
+  the state.
+- **A row clicked again frames its element again** — in another state, after a
+  pan, on an action's diagram still being drawn — where only another element
+  used to move the view. Clicked on the Context tab, it is framed on the
+  network state opened next as well.
+- **The element inspected is outlined in blue**, in every state and whatever it
+  was picked from — a row, a name in the sidebar or on a card, a voltage
+  level's disk, the Inspect field — until the field reads something else
+  (*Unzoom* empties it). It used to be faded instead: pypowsybl's own styles
+  name a `.nad-highlight` at 20 % opacity, the class the app gave it.
+- **Injections**, a second view beside *Flows*: every production, battery,
+  load and exchange, its MW before, after and their change, its status (*Lost*,
+  *Back in service*, *Disconnected*, *Off voltage*), its set point, Pmin / Pmax
+  and share of Pmax, its type in the Context map's colours (`≈` when estimated
+  from the matched power plants), its substation, voltage, region and country.
+  One click keeps the production, the consumption or the exchanges, and the
+  toolbar sums them up: `production 67,582 → 66,282 MW · consumption 69,415 MW`.
+- **Context**: the situation's injections, whose totals are the map's, and its
+  **Consigned lines** — the 400 / 225 kV circuits it takes out, with their
+  voltage, ends, rating (MVA, A) and the circuits left between the same two
+  substations. A row frames its element on the map and marks it in blue, named
+  by a card, until its ✕.
+- **Everything the Table had, in each view**: a filter under each header, end
+  filters on either end, cross-border only, sort, CSV, its own window. A row
+  shows its element on the tab's diagram (an injection: its voltage level), a
+  substation opens its single-line diagram in that state. The filters stay
+  from one state to the next, so N, N-1 and an action read through the same
+  look at the grid.
+- `POST /api/state-table` replaces `/api/action-branch-table`, and the
+  `state_table_*` log events the `branch_table_*` ones. The N state's load-flow
+  outcome is kept like the contingencies' (its table says when it did not
+  converge). See `docs/features/state-tables.md`.
+
+### Features — the reconnection loop of a null-flow line, on a click
+
+A null-flow path carries no report until its open line is reconnected, so
+the overflow graph draws it at its width floor, like every other
+zero-report line: on a full-France case (overload on `CHAV5L42MERLA`), the
+corridor that reconnecting `CHAV5L41HERBI` turns into a loop was there,
+hairline-thin, among 22 others. expertop4grid 0.3.6 (ainetus/ExpertOp4Grid#84)
+tags each line of such a path with the open lines whose reconnection makes
+it a loop (`reconnection_loops`).
+
+- **Geo view**: `/api/overflow-graph` lists `reconnection_loops` on each
+  line. A click on a line carrying it (a 14 px transparent stroke over it)
+  lights the loop — a dashed open line its own, any other line every loop
+  it is on — whatever the layers and the report threshold, and dims the
+  rest; a chip names it, with **✕ Show all**. Show all, Esc, the line
+  again or a click on empty space let it go. Logged as
+  `overflow_loop_selected` / `overflow_loop_cleared`.
+- **Hierarchical view** (the viewer's own click, from 0.3.6): the selection
+  chip and *Clear selection* follow a selected loop, the line clicked again
+  lets it go, and the hint offers the click when the graph has such lines.
+  Any selection now wins over *Dim reports under N MW*, and a folded
+  passive chain follows it (lit with one of its lines, dimmed otherwise).
+- Line widths are unchanged. Graphs drawn before 0.3.6 carry no tag:
+  nothing to click, nothing else changes.
+
+### Performance — the overflow graph takes 3 to 7 times less time
+
+- **The *Overflow analysis* stage of Analyze & Suggest**: 8.6 → 1.4 s for the
+  first graph of a study on the European 220-400 kV grid, 6.1 → 1.25 s for the
+  next ones; 1.9 → 0.4 s and 1.4 → 0.35 s on France 225/400 kV. Nearly all of it
+  comes from `expert_op4grid_recommender` and ExpertOp4Grid 0.3.6.post1, which
+  did the same work twice, or on every branch of the grid when fewer than 150
+  are drawn. Same graphs, same suggestions.
+- **No contingency freezes the backend for half an hour any more**: the overflow
+  graph of `way_178441344-400`, on the 380/400 kV grid, took 34 minutes, during
+  which the backend answered nothing. Its complete analysis now takes 10 to 14 s.
+- **A study always gives the same graph**: on the RTE grids (France THT), of two
+  equally short paths the one drawn depended on the process, and with it, at
+  times, the suggestions.
+- **The study is kept out of the way of Python's garbage collector**
+  (`services/study_gc.py`), which walked its several hundred thousand objects at
+  every full collection: 0.5 to 0.7 s less per complete analysis on the two large
+  grids.
+- See `docs/performance/overflow-graph-step-audit-2026-12.md`; its benchmark is
+  `benchmarks/bench_overflow_graph.py`.
+
 ### Fixes — Combine Actions fills its window
 
 - The Computed Pairs table and the Explore Pairs list take the window's
@@ -36,7 +248,7 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
   star and the cross — the outcome summary stays in one piece), opens every
   branch of the network with its active flow and its loading in N-1 and
   after the action, and their changes — the largest loading changes first,
-  whatever their sign (`POST /api/action-branch-table`).
+  whatever their sign (`POST /api/state-table`).
 - **A floating panel, the network in sight**: no backdrop, the diagrams and
   the feed stay live behind it; moved by its title bar, resized from its
   corner, or moved into **a window of its own** (another screen) and back.
@@ -69,7 +281,7 @@ and the project (informally) follows [Semantic Versioning](https://semver.org/).
   loadings tinted by severity, changes with a data bar, a state chip
   (*opened*, *closed*, *open one end*, *contingency*); only the rows in sight
   are drawn, so a European grid scrolls like a regional one. **Export CSV**
-  saves the rows shown. See `docs/features/action-card.md` § The Table.
+  saves the rows shown. See `docs/features/state-tables.md`.
 
 ### Fixes — no two lines read alike
 

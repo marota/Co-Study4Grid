@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useContextMap } from './useContextMap';
+import { interactionLogger } from '../utils/interactionLogger';
 import { signalStudyLoad } from '../utils/studyLoadSignal';
 import type { AnalysisResult, ContextMapData, ContextMapElement, ContextMapSites, DiagramData } from '../types';
 
@@ -177,6 +178,63 @@ describe('useContextMap', () => {
         rerender(args({ studyGeneration: 1, selectedContingency: ['A'] }));
         await waitFor(() => expect(result.current.highlights[0]?.element.id).toBe('A'));
         expect(mockApi.getContextMapElements).toHaveBeenCalledTimes(2);
+    });
+
+    describe('an element asked for from the tab\'s table', () => {
+        const row = { id: 'GEN', name: 'Civaux 2', vl: 'GEN_VL' };
+        const ready = async (over: Partial<Args> = {}) => {
+            mockApi.getContextMap.mockResolvedValue(map(1));
+            const hook = renderHook((a: Args) => useContextMap(a), { initialProps: args({ studyGeneration: 1, ...over }) });
+            await waitFor(() => expect(hook.result.current.data).not.toBeNull());
+            return hook;
+        };
+
+        it('is placed on the map, under the name its row has', async () => {
+            interactionLogger.clear();
+            const { result } = await ready();
+            expect(result.current.located).toBeNull();
+            act(() => result.current.locate(row));
+            await waitFor(() => expect(result.current.located?.element).toEqual({ ...element('GEN'), name: 'Civaux 2' }));
+            expect(mockApi.getContextMapElements).toHaveBeenCalledWith(['GEN']);
+            // Neither the contingency nor an overload.
+            expect(result.current.highlights).toEqual([]);
+            expect(interactionLogger.getLog().map(e => [e.type, e.details]))
+                .toEqual([['asset_clicked', { action_id: '', asset_name: 'GEN', tab: 'context' }]]);
+            act(() => result.current.locate(null));
+            expect(result.current.located).toBeNull();
+            expect(interactionLogger.getLog().map(e => e.type)).toEqual(['asset_clicked', 'context_mark_cleared']);
+        });
+
+        it('asked for again is a new request, read once: the map frames it again', async () => {
+            const { result } = await ready();
+            act(() => result.current.locate(row));
+            await waitFor(() => expect(result.current.located).not.toBeNull());
+            const first = result.current.located;
+            act(() => result.current.locate(row));
+            expect(result.current.located).not.toBe(first);
+            expect(result.current.located).toEqual(first);
+            expect(mockApi.getContextMapElements).toHaveBeenCalledTimes(1);
+        });
+
+        it('stays the same request while the overloads change around it', async () => {
+            const { result, rerender } = await ready();
+            act(() => result.current.locate(row));
+            await waitFor(() => expect(result.current.located).not.toBeNull());
+            const first = result.current.located;
+            rerender(args({ studyGeneration: 1, selectedContingency: ['CONT'] }));
+            await waitFor(() => expect(result.current.highlights).toHaveLength(1));
+            expect(result.current.located).toBe(first);
+        });
+
+        it('goes with the study', async () => {
+            const { result, rerender } = await ready();
+            act(() => result.current.locate(row));
+            await waitFor(() => expect(result.current.located).not.toBeNull());
+            mockApi.getContextMap.mockResolvedValue(map(2));
+            rerender(args({ studyGeneration: 2 }));
+            await waitFor(() => expect(result.current.data?.capture_id).toBe(2));
+            expect(result.current.located).toBeNull();
+        });
     });
 
     describe('network outline', () => {

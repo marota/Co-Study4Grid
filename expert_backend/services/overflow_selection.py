@@ -13,15 +13,19 @@ the ``<svg>``: once a node was selected, nothing on screen brought the graph
 back. Injected with the overlay:
 
 * a click on empty space clears the selection, and so does a second click on
-  the selected node;
+  the selected node, or on the line whose reconnection loop is selected;
 * a drag is a pan, not a click: it neither selects nor clears (it used to,
   whenever it ended on another element than it started on);
-* while a node is selected, a chip on the graph names it with a **Show all**
-  button, and the sidebar's Selection section has a **Clear selection** one.
+* while a node or a reconnection loop is selected, a chip on the graph names
+  it with a **Show all** button, and the sidebar's Selection section has a
+  **Clear selection** one.
 
 The viewer keeps its selection in classes (``has-selection`` on the graph,
 ``selected`` / ``hl`` on the elements); clearing them as its own
-``clearSelection`` does, the chip follows them.
+``clearSelection`` does, the chip follows them. A click on a line of a
+null-flow path selects the loop its reconnection closes (alphaDeesp >= 0.3.6:
+the line carries ``reconnection_loops``, the viewer marks it ``selected``);
+the hint mentions it when the graph has such lines.
 """
 from __future__ import annotations
 
@@ -97,13 +101,23 @@ _SCRIPT = """<script id="__SCRIPT_ID__">
   }
   const hint = sidebar && sidebar.querySelector('.hint');
   if (hint && hint.textContent.indexOf('Esc clears selection') !== -1) {
-    hint.textContent = 'Click a node to highlight its neighbourhood; click it again, '
-      + 'click empty space or press Esc to show the whole graph. Wheel to zoom, drag to pan.';
+    const loops = !!root.querySelector('g.edge[data-attr-reconnection_loops]');
+    hint.textContent = 'Click a node to highlight its neighbourhood'
+      + (loops ? ', a dashed line or a line of its path to light the loop its reconnection closes' : '')
+      + '; click it again, click empty space or press Esc to show the whole graph. Wheel to zoom, drag to pan.';
   }
   document.querySelectorAll('[data-clear-selection]').forEach(function(b) {
     b.addEventListener('click', function(ev) { ev.stopPropagation(); clearSelection(); });
   });
 
+  // The loop(s) a line shows, by the viewer's rule (selectLoops): an open
+  // line its own, any other line every loop it is on.
+  function loopLabel(edge) {
+    const loops = (edge.getAttribute('data-attr-reconnection_loops') || '').split(/\\s+/).filter(Boolean);
+    const name = edge.getAttribute('data-attr-name') || '';
+    const open = loops.indexOf(name) !== -1 ? [name] : loops;
+    return 'Reconnection loop' + (open.length > 1 ? 's' : '') + ': ' + open.join(', ');
+  }
   function nodeLabel(node) {
     const lines = Array.prototype.map.call(node.querySelectorAll('text'), function(t) {
       return t.textContent.trim();
@@ -113,10 +127,11 @@ _SCRIPT = """<script id="__SCRIPT_ID__">
   // Whoever clears or sets the selection (the viewer, Esc, this script).
   function sync() {
     const node = selecting() ? root.querySelector('.node.selected') : null;
-    chip.hidden = !node;
-    chipName.textContent = node ? nodeLabel(node) : '';
+    const edge = selecting() && !node ? root.querySelector('.edge.selected') : null;
+    chip.hidden = !node && !edge;
+    chipName.textContent = node ? nodeLabel(node) : edge ? loopLabel(edge) : '';
     chip.title = chipName.textContent;
-    if (controls) controls.hidden = !node;
+    if (controls) controls.hidden = !node && !edge;
   }
   new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ['class'] });
   sync();
@@ -134,8 +149,8 @@ _SCRIPT = """<script id="__SCRIPT_ID__">
     const pan = panned(ev);
     down = null;
     if (pan) { ev.stopImmediatePropagation(); return; }
-    const node = closest(ev.target, 'g.node');
-    if (node && node.classList.contains('selected') && selecting()) {
+    const picked = closest(ev.target, 'g.node, g.edge');
+    if (picked && picked.classList.contains('selected') && selecting()) {
       ev.stopImmediatePropagation();
       clearSelection();
     }

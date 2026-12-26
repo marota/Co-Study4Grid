@@ -105,6 +105,11 @@
             },
             "title": "Selected Overloads",
             "type": "array"
+          },
+          "stream_actions": {
+            "default": false,
+            "title": "Stream Actions",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1326,6 +1331,60 @@
         "title": "SldTopologyPreviewRequest",
         "type": "object"
       },
+      "StateTableRequest": {
+        "properties": {
+          "action_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Id"
+          },
+          "disconnected_elements": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Disconnected Elements",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "context",
+              "n",
+              "contingency",
+              "action"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "enum": [
+                  "flows",
+                  "injections",
+                  "consignations"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StateTableRequest",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -1374,43 +1433,6 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/api/action-branch-table": {
-      "post": {
-        "description": "Every branch's flow and loading before (N-1) and after the action —\nthe action card's *Table*. Same ``ACTION_RESULT_UNAVAILABLE`` as the\naction diagram when the backend holds no simulated state for it.",
-        "operationId": "get_action_branch_table_api_action_branch_table_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ActionVariantRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Action Branch Table"
-      }
-    },
     "/api/action-variant-diagram": {
       "post": {
         "operationId": "get_action_variant_diagram_api_action_variant_diagram_post",
@@ -2828,6 +2850,43 @@
           }
         },
         "summary": "Sld Topology Preview"
+      }
+    },
+    "/api/state-table": {
+      "post": {
+        "description": "Every branch (``flows``) or every injection (``injections``) of a\nstate — N, N-1 beside N, an action's beside N-1 — or, for the Context\ntab, the situation's ``injections`` and ``consignations``. Same\n``ACTION_RESULT_UNAVAILABLE`` as the action diagram when the backend\nholds no simulated state for the action.",
+        "operationId": "get_state_table_api_state_table_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StateTableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get State Table"
       }
     },
     "/api/user-config": {

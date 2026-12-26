@@ -22,11 +22,13 @@ import DiagramLabelToggles from './DiagramLabelToggles';
 import ZoomControls from './ZoomControls';
 import InspectSearchField from './InspectSearchField';
 import { filterInspectables } from '../utils/inspectables';
+import { stateLabel } from '../utils/stateTables';
 import DetachedPlaceholder from './DetachedPlaceholder';
 import VisualizationTabBar, { ACTION_TAB_LABEL, OVERFLOW_TAB_LABEL } from './VisualizationTabBar';
 import ContextMapView from './ContextMapView';
 import type { ContextMapState } from '../hooks/useContextMap';
 import type { DetachedTabsMap } from '../hooks/useDetachedTabs';
+import type { TabTables } from '../hooks/useStateTable';
 import type { PZInstance } from '../hooks/useTiedTabsSync';
 import { useOverflowIframe } from '../hooks/useOverflowIframe';
 import { API_BASE_URL } from '../api';
@@ -204,6 +206,8 @@ interface VisualizationPanelProps {
     branchLabels?: BranchLabelControls;
     /** Overflow Analysis tab wiring (layout toggle + action pins), grouped (D4). See OverflowControls. */
     overflow?: OverflowControls;
+    /** The tabs' Table buttons (`useStateTable`). */
+    tables?: TabTables;
     inspectQuery: string;
     onInspectQueryChange: (query: string) => void;
     /**
@@ -290,6 +294,7 @@ const VisualizationPanel: React.FC<VisualizationPanelProps> = ({
     sldEdit,
     detach,
     overflow,
+    tables,
     actionOverview,
     voltageLevels,
     onVlOpen,
@@ -424,10 +429,15 @@ const VisualizationPanel: React.FC<VisualizationPanelProps> = ({
         return { overflow: from('overflow'), contingency: from('contingency') };
     }, [onOverflowPinDoubleClick]);
 
+    // Overflow Analysis & Actions shows Geo unless asked for the
+    // hierarchical graph — which needs an analysis' overflow file.
+    const overflowGeo = overflowLayoutMode !== 'hierarchical' || !result?.pdf_url;
+
     // Overflow-graph iframe ↔ parent-window plumbing (handshake,
     // pin / filter / node messages, popover state with outside-click
     // dismissal, pin & filter broadcasts). See useOverflowIframe.
     const {
+        overflowIframeMounted,
         overflowIframeRef,
         overflowPopoverRef,
         overflowPopoverPin,
@@ -436,6 +446,7 @@ const VisualizationPanel: React.FC<VisualizationPanelProps> = ({
         setOverflowPopoverViewport,
     } = useOverflowIframe({
         pdfUrl: result?.pdf_url,
+        shown: !overflowGeo,
         overflowPinsEnabled,
         overflowPins,
         overviewFilters,
@@ -457,15 +468,8 @@ const VisualizationPanel: React.FC<VisualizationPanelProps> = ({
     // Tab label adapts to the size of the applied contingency: N-1 for
     // a single disconnected element, N-2 / N-K for multi-element
     // studies, and a bare "Contingency" while no element is committed.
-    const contingencyTabLabel = useMemo(() => {
-        const k = selectedContingency.length;
-        if (k <= 0) return 'Contingency';
-        return `Contingency (N-${k})`;
-    }, [selectedContingency]);
+    const contingencyTabLabel = stateLabel('contingency', selectedContingency);
 
-    // Overflow Analysis & Actions shows Geo unless asked for the
-    // hierarchical graph — which needs an analysis' overflow file.
-    const overflowGeo = overflowLayoutMode !== 'hierarchical' || !result?.pdf_url;
     const actionTabTitle = selectedActionId ? `Remedial Action: ${selectedActionId}` : ACTION_TAB_LABEL;
     // The selected action's ✕ (tab chip, detached header): close it and go
     // back to the actions overview.
@@ -763,6 +767,7 @@ const VisualizationPanel: React.FC<VisualizationPanelProps> = ({
                 onDetachTab={detachTabCb}
                 onReattachTab={reattachTabCb}
                 onFocusDetachedTab={focusDetachedTabCb}
+                tables={tables}
                 filterRings={sidebarCollapsed && hasActions && overviewFilters && onOverviewFiltersChange
                     ? { filters: overviewFilters, onFiltersChange: onOverviewFiltersChange } : null}
             />
@@ -893,7 +898,7 @@ const VisualizationPanel: React.FC<VisualizationPanelProps> = ({
                                 )}
                             </div>
                         )}
-                        {result?.pdf_url ? (
+                        {result?.pdf_url && overflowIframeMounted ? (
                             <iframe
                                 ref={overflowIframeRef}
                                 src={`${API_BASE_URL}${result.pdf_url}`}

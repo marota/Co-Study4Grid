@@ -41,13 +41,13 @@ const TOKEN_NAMES = [
     '--signal-loading-low', '--signal-loading-warn-1', '--signal-loading-warn-2',
     '--signal-loading-warn-3', '--signal-loading-warn-4', '--signal-loading-warn-5',
     '--signal-loading-over',
-    '--color-text-primary', '--color-diagram-surface', '--color-danger',
+    '--color-text-primary', '--color-diagram-surface', '--color-brand',
 ];
 
 /** Class fragments whose App.css rules paint things absent from inline attrs. */
 const SELECTOR_HINTS = [
     'nad-overloaded', 'nad-action-target', 'nad-contingency-highlight',
-    'nad-delta-', 'nad-loading-', 'nad-disconnected', 'nad-highlight', 'nad-edge-infos', 'nad-active',
+    'nad-delta-', 'nad-loading-', 'nad-disconnected', 'nad-highlight', 'nad-inspected', 'nad-edge-infos', 'nad-active',
 ];
 
 /**

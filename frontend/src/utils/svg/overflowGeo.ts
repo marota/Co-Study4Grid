@@ -170,6 +170,39 @@ export const routeOverflowGraph = (
     return { edges, nodes, unplaced };
 };
 
+/** The reconnection loop(s) a click on a line of a null-flow path selects. */
+export interface LoopSelection {
+    /** The edge clicked. */
+    edgeId: string;
+    /** The open lines whose loops are shown. */
+    lines: string[];
+    /** The lines and voltage levels of those loops. */
+    edges: Set<string>;
+    nodes: Set<string>;
+}
+
+/**
+ * The loops a click on `edgeId` shows: each line of a null-flow path names,
+ * in `reconnection_loops`, the open lines whose reconnection makes that path
+ * a loop. An open line shows its own loop; any other line, every loop it is
+ * on. Null for a line on none.
+ */
+export const loopSelectionOf = (graph: OverflowGraph, edgeId: string): LoopSelection | null => {
+    const clicked = graph.edges.find(e => e.id === edgeId);
+    const loops = clicked?.reconnection_loops ?? [];
+    if (!clicked || !loops.length) return null;
+    const lines = clicked.line && loops.includes(clicked.line) ? [clicked.line] : loops;
+    const edges = new Set<string>();
+    const nodes = new Set<string>();
+    for (const e of graph.edges) {
+        if (!(e.reconnection_loops ?? []).some(l => lines.includes(l))) continue;
+        edges.add(e.id);
+        nodes.add(e.source);
+        nodes.add(e.target);
+    }
+    return { edgeId, lines, edges, nodes };
+};
+
 /** Edges with neither a branch on the NAD nor both voltage levels on it (left off the map). */
 export const unplacedEdges = (graph: OverflowGraph, metaIndex: MetadataIndex): number =>
     graph.edges.filter(e => !(e.line && metaIndex.edgesByEquipmentId.has(e.line))
